@@ -1,0 +1,713 @@
+---
+title: Buffer System
+description: Efficient string building with the luaL_Buffer API
+---
+
+The auxiliary library provides a buffer system for efficiently building strings piece by piece without the overhead of creating many intermediate string objects.
+
+## Why Use Buffers?
+
+In Lua, strings are immutable. Concatenating strings repeatedly can be inefficient:
+
+```c
+// Inefficient: Creates many intermediate strings
+for (int i = 0; i < 1000; i++) {
+    lua_pushstring(L, "item ");
+    lua_pushinteger(L, i);
+    lua_concat(L, 2);
+}
+```
+
+The buffer system solves this by accumulating pieces in a mutable buffer, then creating the final string once:
+
+```c
+// Efficient: Uses a buffer
+luaL_Buffer b;
+luaL_buffinit(L, &b);
+for (int i = 0; i < 1000; i++) {
+    luaL_addstring(&b, "item ");
+    lua_pushinteger(L, i);
+    luaL_addvalue(&b);
+}
+luaL_pushresult(&b);  // Creates final string once
+```
+
+## The luaL_Buffer Type
+
+The buffer is represented by the `luaL_Buffer` structure:
+
+```c
+typedef struct luaL_Buffer {
+    char *b;          // Buffer address
+    size_t size;      // Buffer size
+    size_t n;         // Number of characters in buffer
+    lua_State *L;
+    union {
+        LUAI_MAXALIGN;  // Ensure maximum alignment
+        char b[LUAL_BUFFERSIZE];  // Initial buffer
+    } init;
+} luaL_Buffer;
+```
+
+<Note>
+You should treat luaL_Buffer as opaque. Use the provided functions to manipulate it rather than accessing its fields directly.
+</Note>
+
+## Buffer Lifecycle
+
+### 1. Initialize
+
+Every buffer must be initialized before use:
+
+```c
+luaL_Buffer b;
+luaL_buffinit(L, &b);
+```
+
+### 2. Add Content
+
+Add pieces to the buffer using various `luaL_add*` functions:
+
+```c
+luaL_addstring(&b, "Hello");
+luaL_addchar(&b, ' ');
+luaL_addstring(&b, "World");
+```
+
+### 3. Finalize
+
+Push the final result to the stack:
+
+```c
+luaL_pushresult(&b);  // Stack now has "Hello World"
+```
+
+<Warning>
+After calling luaL_pushresult or luaL_pushresultsize, the buffer is invalid and should not be used again.
+</Warning>
+
+## Initialization Functions
+
+### luaL_buffinit
+
+Initializes a buffer.
+
+```c
+void luaL_buffinit(lua_State *L, luaL_Buffer *B);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer to initialize
+</ParamField>
+
+```c
+static int build_string(lua_State *L) {
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    luaL_addstring(&b, "Line 1\n");
+    luaL_addstring(&b, "Line 2\n");
+    luaL_addstring(&b, "Line 3\n");
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### luaL_buffinitsize
+
+Initializes a buffer and pre-allocates space.
+
+```c
+char *luaL_buffinitsize(lua_State *L, luaL_Buffer *B, size_t sz);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer to initialize
+</ParamField>
+
+<ParamField path="sz" type="size_t" required>
+  The number of bytes to pre-allocate
+</ParamField>
+
+<ResponseField name="Returns" type="char *">
+  A pointer to a memory area of at least `sz` bytes where you can write content.
+</ResponseField>
+
+```c
+static int build_fixed_string(lua_State *L) {
+    luaL_Buffer b;
+    size_t size = 100;
+    char *p = luaL_buffinitsize(L, &b, size);
+    
+    // Write directly to the buffer
+    int len = snprintf(p, size, "The answer is %d", 42);
+    
+    luaL_pushresultsize(&b, len);
+    return 1;
+}
+```
+
+## Adding Content to Buffers
+
+### luaL_addchar
+
+Adds a single character to the buffer.
+
+```c
+#define luaL_addchar(B,c) \
+    ((void)((B)->n < (B)->size || luaL_prepbuffsize((B), 1)), \
+     ((B)->b[(B)->n++] = (c)))
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+<ParamField path="c" type="char" required>
+  The character to add
+</ParamField>
+
+```c
+static int make_delimited_list(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_Integer len = luaL_len(L, 1);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    for (lua_Integer i = 1; i <= len; i++) {
+        if (i > 1) luaL_addchar(&b, ',');
+        
+        lua_rawgeti(L, 1, i);
+        luaL_addvalue(&b);
+    }
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### luaL_addstring
+
+Adds a null-terminated string to the buffer.
+
+```c
+void luaL_addstring(luaL_Buffer *B, const char *s);
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+<ParamField path="s" type="const char *" required>
+  The null-terminated string to add
+</ParamField>
+
+```c
+static int build_html(lua_State *L) {
+    const char *title = luaL_checkstring(L, 1);
+    const char *body = luaL_checkstring(L, 2);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    luaL_addstring(&b, "<html><head><title>");
+    luaL_addstring(&b, title);
+    luaL_addstring(&b, "</title></head><body>");
+    luaL_addstring(&b, body);
+    luaL_addstring(&b, "</body></html>");
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### luaL_addlstring
+
+Adds a string with explicit length to the buffer.
+
+```c
+void luaL_addlstring(luaL_Buffer *B, const char *s, size_t l);
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+<ParamField path="s" type="const char *" required>
+  Pointer to the string data
+</ParamField>
+
+<ParamField path="l" type="size_t" required>
+  The number of bytes to add
+</ParamField>
+
+```c
+static int add_binary_data(lua_State *L) {
+    size_t len;
+    const char *data = luaL_checklstring(L, 1, &len);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    // Add header
+    uint32_t header = (uint32_t)len;
+    luaL_addlstring(&b, (const char *)&header, sizeof(header));
+    
+    // Add data (may contain null bytes)
+    luaL_addlstring(&b, data, len);
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### luaL_addvalue
+
+Adds the value at the top of the stack to the buffer.
+
+```c
+void luaL_addvalue(luaL_Buffer *B);
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+<Note>
+luaL_addvalue pops the value from the stack after adding it to the buffer.
+</Note>
+
+```c
+static int format_numbers(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_Integer len = luaL_len(L, 1);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    for (lua_Integer i = 1; i <= len; i++) {
+        if (i > 1) luaL_addstring(&b, ", ");
+        
+        lua_rawgeti(L, 1, i);
+        // Convert value to string and add it
+        luaL_tolstring(L, -1, NULL);
+        lua_remove(L, -2);  // Remove original value
+        luaL_addvalue(&b);  // Pops the string
+    }
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### luaL_addsize
+
+Updates the buffer to reflect that `s` bytes were written.
+
+```c
+#define luaL_addsize(B,s) ((B)->n += (s))
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+<ParamField path="s" type="size_t" required>
+  The number of bytes that were written
+</ParamField>
+
+```c
+static int format_date(lua_State *L) {
+    luaL_Buffer b;
+    char *p = luaL_buffinitsize(L, &b, 64);
+    
+    time_t now = time(NULL);
+    struct tm *tm = localtime(&now);
+    size_t len = strftime(p, 64, "%Y-%m-%d %H:%M:%S", tm);
+    
+    luaL_addsize(&b, len);
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+## Preparing Buffer Space
+
+### luaL_prepbuffsize
+
+Ensures the buffer has space for at least `sz` more bytes.
+
+```c
+char *luaL_prepbuffsize(luaL_Buffer *B, size_t sz);
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+<ParamField path="sz" type="size_t" required>
+  The number of bytes needed
+</ParamField>
+
+<ResponseField name="Returns" type="char *">
+  A pointer to where you can write at least `sz` bytes.
+</ResponseField>
+
+```c
+static int encode_base64(lua_State *L) {
+    size_t len;
+    const unsigned char *data = (const unsigned char *)luaL_checklstring(L, 1, &len);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    static const char base64_chars[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    
+    for (size_t i = 0; i < len; i += 3) {
+        char *p = luaL_prepbuffsize(&b, 4);
+        unsigned char b0 = data[i];
+        unsigned char b1 = (i + 1 < len) ? data[i + 1] : 0;
+        unsigned char b2 = (i + 2 < len) ? data[i + 2] : 0;
+        
+        p[0] = base64_chars[b0 >> 2];
+        p[1] = base64_chars[((b0 & 0x03) << 4) | (b1 >> 4)];
+        p[2] = (i + 1 < len) ? base64_chars[((b1 & 0x0F) << 2) | (b2 >> 6)] : '=';
+        p[3] = (i + 2 < len) ? base64_chars[b2 & 0x3F] : '=';
+        
+        luaL_addsize(&b, 4);
+    }
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### luaL_prepbuffer
+
+Prepares buffer space with a default size.
+
+```c
+#define luaL_prepbuffer(B) luaL_prepbuffsize(B, LUAL_BUFFERSIZE)
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+<ResponseField name="Returns" type="char *">
+  A pointer to LUAL_BUFFERSIZE bytes of writable space.
+</ResponseField>
+
+```c
+static int read_file_to_buffer(lua_State *L) {
+    const char *filename = luaL_checkstring(L, 1);
+    FILE *f = fopen(filename, "rb");
+    if (!f) {
+        return luaL_error(L, "cannot open file: %s", filename);
+    }
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    size_t nread;
+    while ((nread = fread(luaL_prepbuffer(&b), 1, LUAL_BUFFERSIZE, f)) > 0) {
+        luaL_addsize(&b, nread);
+    }
+    
+    fclose(f);
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+## Finalizing Buffers
+
+### luaL_pushresult
+
+Finalizes the buffer and pushes the resulting string onto the stack.
+
+```c
+void luaL_pushresult(luaL_Buffer *B);
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+```c
+static int concat_args(lua_State *L) {
+    int n = lua_gettop(L);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    for (int i = 1; i <= n; i++) {
+        if (i > 1) luaL_addchar(&b, ' ');
+        luaL_addvalue(&b);
+    }
+    
+    luaL_pushresult(&b);  // Pushes the final string
+    return 1;
+}
+```
+
+### luaL_pushresultsize
+
+Finalizes the buffer with an explicit size.
+
+```c
+void luaL_pushresultsize(luaL_Buffer *B, size_t sz);
+```
+
+<ParamField path="B" type="luaL_Buffer *" required>
+  Pointer to the buffer
+</ParamField>
+
+<ParamField path="sz" type="size_t" required>
+  The number of bytes that were written to the buffer
+</ParamField>
+
+```c
+static int make_uuid(lua_State *L) {
+    luaL_Buffer b;
+    char *p = luaL_buffinitsize(L, &b, 37);  // "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx\0"
+    
+    // Generate UUID (simplified example)
+    int len = snprintf(p, 37, "%08x-%04x-%04x-%04x-%012llx",
+                      rand(), rand() & 0xFFFF, rand() & 0xFFFF,
+                      rand() & 0xFFFF, (long long)rand() * rand());
+    
+    luaL_pushresultsize(&b, len);
+    return 1;
+}
+```
+
+## Buffer Usage Patterns
+
+### Pattern 1: Simple String Building
+
+For building strings from multiple pieces:
+
+```c
+static int build_sql_query(lua_State *L) {
+    const char *table = luaL_checkstring(L, 1);
+    const char *where = luaL_optstring(L, 2, NULL);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    luaL_addstring(&b, "SELECT * FROM ");
+    luaL_addstring(&b, table);
+    
+    if (where) {
+        luaL_addstring(&b, " WHERE ");
+        luaL_addstring(&b, where);
+    }
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### Pattern 2: Processing Arrays
+
+For joining array elements:
+
+```c
+static int join_table(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    const char *sep = luaL_optstring(L, 2, ",");
+    
+    lua_Integer len = luaL_len(L, 1);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    for (lua_Integer i = 1; i <= len; i++) {
+        if (i > 1) luaL_addstring(&b, sep);
+        
+        lua_rawgeti(L, 1, i);
+        
+        size_t slen;
+        const char *s = lua_tolstring(L, -1, &slen);
+        if (s) {
+            luaL_addlstring(&b, s, slen);
+        }
+        lua_pop(L, 1);
+    }
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### Pattern 3: Binary Data
+
+For building binary data structures:
+
+```c
+static int pack_integers(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_Integer len = luaL_len(L, 1);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    for (lua_Integer i = 1; i <= len; i++) {
+        lua_rawgeti(L, 1, i);
+        lua_Integer val = luaL_checkinteger(L, -1);
+        lua_pop(L, 1);
+        
+        // Write as 32-bit little-endian integer
+        char *p = luaL_prepbuffsize(&b, 4);
+        p[0] = val & 0xFF;
+        p[1] = (val >> 8) & 0xFF;
+        p[2] = (val >> 16) & 0xFF;
+        p[3] = (val >> 24) & 0xFF;
+        luaL_addsize(&b, 4);
+    }
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```
+
+### Pattern 4: Fixed-Size Formatting
+
+For using C formatting functions:
+
+```c
+static int format_number(lua_State *L) {
+    lua_Number num = luaL_checknumber(L, 1);
+    const char *fmt = luaL_optstring(L, 2, "%.2f");
+    
+    luaL_Buffer b;
+    char *p = luaL_buffinitsize(L, &b, 64);
+    
+    int len = snprintf(p, 64, fmt, num);
+    
+    luaL_pushresultsize(&b, len);
+    return 1;
+}
+```
+
+## Helper Macros
+
+### luaL_bufflen
+
+Returns the current number of bytes in the buffer.
+
+```c
+#define luaL_bufflen(bf) ((bf)->n)
+```
+
+### luaL_buffaddr
+
+Returns the current buffer address.
+
+```c
+#define luaL_buffaddr(bf) ((bf)->b)
+```
+
+### luaL_buffsub
+
+Subtracts from the buffer length (moves the write position backward).
+
+```c
+#define luaL_buffsub(B,s) ((B)->n -= (s))
+```
+
+## Performance Tips
+
+<Note>
+**Buffer Performance Best Practices:**
+
+1. **Pre-allocate when size is known** - Use `luaL_buffinitsize` if you know the approximate final size
+2. **Avoid unnecessary conversions** - Use `luaL_addlstring` for binary data to avoid strlen() calls
+3. **Batch small additions** - If adding many single characters, consider using `luaL_prepbuffsize` and writing directly
+4. **Reuse buffers for similar operations** - The buffer automatically grows and can handle variable-size content
+</Note>
+
+## Complete Example: CSV Generator
+
+Here's a complete example that uses the buffer system to generate CSV data:
+
+```c
+static int generate_csv(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);  // Array of rows
+    
+    lua_Integer nrows = luaL_len(L, 1);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    for (lua_Integer i = 1; i <= nrows; i++) {
+        lua_rawgeti(L, 1, i);  // Get row
+        
+        if (lua_type(L, -1) != LUA_TTABLE) {
+            return luaL_error(L, "row %d is not a table", (int)i);
+        }
+        
+        lua_Integer ncols = luaL_len(L, -1);
+        
+        for (lua_Integer j = 1; j <= ncols; j++) {
+            if (j > 1) luaL_addchar(&b, ',');
+            
+            lua_rawgeti(L, -1, j);  // Get column value
+            
+            if (lua_type(L, -1) == LUA_TSTRING) {
+                size_t len;
+                const char *s = lua_tolstring(L, -1, &len);
+                
+                // Quote strings that contain commas or quotes
+                int needs_quotes = 0;
+                for (size_t k = 0; k < len; k++) {
+                    if (s[k] == ',' || s[k] == '"' || s[k] == '\n') {
+                        needs_quotes = 1;
+                        break;
+                    }
+                }
+                
+                if (needs_quotes) {
+                    luaL_addchar(&b, '"');
+                    for (size_t k = 0; k < len; k++) {
+                        if (s[k] == '"') {
+                            luaL_addstring(&b, "\"\"");  // Escape quotes
+                        } else {
+                            luaL_addchar(&b, s[k]);
+                        }
+                    }
+                    luaL_addchar(&b, '"');
+                } else {
+                    luaL_addlstring(&b, s, len);
+                }
+            } else {
+                // For non-strings, convert to string
+                luaL_tolstring(L, -1, NULL);
+                lua_remove(L, -2);
+                luaL_addvalue(&b);
+                lua_pushnil(L);  // Balance stack
+            }
+            
+            lua_pop(L, 1);  // Pop column value
+        }
+        
+        luaL_addchar(&b, '\n');
+        lua_pop(L, 1);  // Pop row
+    }
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+```

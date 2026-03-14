@@ -1,0 +1,549 @@
+---
+title: Calling Lua Functions
+description: Execute Lua code and functions from C, pass arguments, and retrieve results
+---
+
+## Loading and Executing Lua Code
+
+### Loading from Strings
+
+```c
+LUALIB_API int (luaL_loadstring) (lua_State *L, const char *s);
+```
+
+Loads a Lua chunk from a string. Returns `LUA_OK` on success:
+
+```c
+const char *script = "return 2 + 2";
+int status = luaL_loadstring(L, script);
+if (status == LUA_OK) {
+    /* Chunk is loaded as a function on the stack */
+    /* Now call it to execute */
+}
+```
+
+### Loading from Files
+
+```c
+LUALIB_API int (luaL_loadfile) (lua_State *L, const char *filename);
+```
+
+Loads a Lua chunk from a file:
+
+```c
+int status = luaL_loadfile(L, "script.lua");
+if (status == LUA_OK) {
+    /* File loaded successfully */
+}
+```
+
+Pass `NULL` as filename to load from standard input.
+
+### Loading from Buffers
+
+```c
+LUALIB_API int (luaL_loadbuffer) (lua_State *L, const char *buff, size_t sz,
+                                   const char *name);
+```
+
+Loads a chunk from a memory buffer:
+
+```c
+const char code[] = "print('Hello')";
+int status = luaL_loadbuffer(L, code, sizeof(code)-1, "chunk");
+```
+
+<Note>
+All `luaL_load*` functions push the compiled chunk as a function onto the stack. They don't execute it automatically.
+</Note>
+
+### Quick Execute Macros
+
+For simple cases, use these convenience macros:
+
+```c
+#define luaL_dostring(L, s) \
+    (luaL_loadstring(L, s) || lua_pcall(L, 0, LUA_MULTRET, 0))
+
+#define luaL_dofile(L, fn) \
+    (luaL_loadfile(L, fn) || lua_pcall(L, 0, LUA_MULTRET, 0))
+```
+
+These load and immediately execute:
+
+```c
+if (luaL_dostring(L, "print('Hello from Lua!')") != LUA_OK) {
+    fprintf(stderr, "Error: %s\n", lua_tostring(L, -1));
+    lua_pop(L, 1);
+}
+```
+
+## Calling Functions
+
+### Protected Call (Recommended)
+
+```c
+LUA_API int (lua_pcall) (lua_State *L, int nargs, int nresults, int errfunc);
+```
+
+<ParamField path="nargs" type="int">
+  Number of arguments pushed onto the stack
+</ParamField>
+
+<ParamField path="nresults" type="int">
+  Number of results to return (or `LUA_MULTRET` for all)
+</ParamField>
+
+<ParamField path="errfunc" type="int">
+  Stack index of error handler function (0 for none)
+</ParamField>
+
+Returns:
+- `LUA_OK` (0) - Success
+- `LUA_ERRRUN` (2) - Runtime error
+- `LUA_ERRMEM` (4) - Memory allocation error
+- `LUA_ERRERR` (5) - Error in error handler
+
+Basic example:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <stdio.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    /* Load the function */
+    luaL_loadstring(L, "return math.sqrt");
+    lua_pcall(L, 0, 1, 0);  /* Execute, get the function */
+    
+    /* Now call math.sqrt(16) */
+    lua_pushvalue(L, -1);   /* Copy the function */
+    lua_pushnumber(L, 16);  /* Push argument */
+    
+    int status = lua_pcall(L, 1, 1, 0);
+    if (status == LUA_OK) {
+        lua_Number result = lua_tonumber(L, -1);
+        printf("sqrt(16) = %g\n", result);  /* Prints: 4 */
+        lua_pop(L, 1);
+    } else {
+        fprintf(stderr, "Error: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+### Stack Layout for lua_pcall
+
+Before calling `lua_pcall(L, nargs, nresults, 0)`:
+
+```
+        Top -> arg_n     (last argument)
+               arg_n-1
+               ...
+               arg_1     (first argument)
+               function  (function to call)
+        ---
+```
+
+After successful `lua_pcall`:
+
+```
+        Top -> result_n  (last result)
+               result_n-1
+               ...
+               result_1  (first result)
+        ---
+```
+
+After failed `lua_pcall`:
+
+```
+        Top -> error_message
+        ---
+```
+
+### Unprotected Call
+
+```c
+LUA_API void (lua_call) (lua_State *L, int nargs, int nresults);
+```
+
+<Warning>
+`lua_call` does not catch errors. If an error occurs, it uses `longjmp` to unwind the stack, bypassing C++ destructors and resource cleanup. Always prefer `lua_pcall` unless you're inside a protected environment.
+</Warning>
+
+Example:
+
+```c
+/* Only use if you know the function won't error */
+lua_getglobal(L, "print");
+lua_pushstring(L, "Hello");
+lua_call(L, 1, 0);  /* Call print("Hello") */
+```
+
+## Passing Arguments
+
+### Multiple Arguments
+
+```c
+lua_State *L = luaL_newstate();
+luaL_openlibs(L);
+
+/* Define a Lua function that takes 3 arguments */
+luaL_dostring(L, 
+    "function add3(a, b, c)\n"
+    "  return a + b + c\n"
+    "end"
+);
+
+/* Get the function */
+lua_getglobal(L, "add3");
+
+/* Push 3 arguments */
+lua_pushnumber(L, 10);
+lua_pushnumber(L, 20);
+lua_pushnumber(L, 30);
+
+/* Call with 3 args, expect 1 result */
+if (lua_pcall(L, 3, 1, 0) == LUA_OK) {
+    printf("Result: %g\n", lua_tonumber(L, -1));  /* 60 */
+    lua_pop(L, 1);
+}
+
+lua_close(L);
+```
+
+### Passing Tables
+
+```c
+/* Get a function that expects a table */
+lua_getglobal(L, "process_data");
+
+/* Create and populate a table */
+lua_newtable(L);
+lua_pushstring(L, "John");
+lua_setfield(L, -2, "name");
+lua_pushinteger(L, 25);
+lua_setfield(L, -2, "age");
+
+/* Call function with table argument */
+lua_pcall(L, 1, 0, 0);
+```
+
+### Variable Number of Arguments
+
+Use `LUA_MULTRET` to accept all return values:
+
+```c
+#define LUA_MULTRET (-1)
+```
+
+```c
+/* Call a function that returns multiple values */
+luaL_dostring(L, 
+    "function get_coords()\n"
+    "  return 10, 20, 30\n"
+    "end"
+);
+
+lua_getglobal(L, "get_coords");
+int before = lua_gettop(L);  /* Stack size before */
+
+lua_pcall(L, 0, LUA_MULTRET, 0);
+
+int nresults = lua_gettop(L) - before + 1;
+printf("Function returned %d values\n", nresults);
+
+for (int i = 1; i <= nresults; i++) {
+    printf("  Result %d: %g\n", i, lua_tonumber(L, -nresults + i - 1));
+}
+lua_pop(L, nresults);
+```
+
+## Getting Results
+
+### Single Return Value
+
+```c
+lua_getglobal(L, "math");
+lua_getfield(L, -1, "sqrt");
+lua_pushnumber(L, 25);
+
+if (lua_pcall(L, 1, 1, 0) == LUA_OK) {
+    if (lua_isnumber(L, -1)) {
+        lua_Number result = lua_tonumber(L, -1);
+        printf("sqrt(25) = %g\n", result);
+    }
+    lua_pop(L, 1);
+}
+lua_pop(L, 1);  /* Pop math table */
+```
+
+### Multiple Return Values
+
+```c
+luaL_dostring(L,
+    "function divmod(a, b)\n"
+    "  return math.floor(a/b), a % b\n"
+    "end"
+);
+
+lua_getglobal(L, "divmod");
+lua_pushinteger(L, 17);
+lua_pushinteger(L, 5);
+
+if (lua_pcall(L, 2, 2, 0) == LUA_OK) {
+    lua_Integer quotient = lua_tointeger(L, -2);
+    lua_Integer remainder = lua_tointeger(L, -1);
+    printf("17 / 5 = %lld remainder %lld\n", quotient, remainder);
+    lua_pop(L, 2);
+}
+```
+
+### Returning Tables
+
+```c
+luaL_dostring(L,
+    "function get_person()\n"
+    "  return {name='Alice', age=30}\n"
+    "end"
+);
+
+lua_getglobal(L, "get_person");
+if (lua_pcall(L, 0, 1, 0) == LUA_OK) {
+    if (lua_istable(L, -1)) {
+        lua_getfield(L, -1, "name");
+        const char *name = lua_tostring(L, -1);
+        lua_pop(L, 1);
+        
+        lua_getfield(L, -1, "age");
+        lua_Integer age = lua_tointeger(L, -1);
+        lua_pop(L, 1);
+        
+        printf("Person: %s, %lld years old\n", name, age);
+    }
+    lua_pop(L, 1);
+}
+```
+
+## Error Handlers
+
+You can provide a custom error handler to `lua_pcall`:
+
+```c
+int error_handler(lua_State *L) {
+    const char *msg = lua_tostring(L, -1);
+    /* Add traceback */
+    luaL_traceback(L, L, msg, 1);
+    return 1;  /* Return the traceback string */
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    /* Push error handler */
+    lua_pushcfunction(L, error_handler);
+    int errfunc_idx = lua_gettop(L);
+    
+    /* Load code that will error */
+    luaL_loadstring(L, "error('Something went wrong!')");
+    
+    /* Call with error handler */
+    int status = lua_pcall(L, 0, 0, errfunc_idx);
+    if (status != LUA_OK) {
+        fprintf(stderr, "Error:\n%s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);  /* Pop error message */
+    }
+    
+    lua_pop(L, 1);  /* Pop error handler */
+    lua_close(L);
+    return 0;
+}
+```
+
+## Calling Lua from C Functions
+
+When a C function is called from Lua, it can call back into Lua:
+
+```c
+int call_callback(lua_State *L) {
+    /* Expect a function as first argument */
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    
+    /* Push the function */
+    lua_pushvalue(L, 1);
+    
+    /* Push arguments for the callback */
+    lua_pushstring(L, "Hello from C");
+    lua_pushinteger(L, 42);
+    
+    /* Call the callback with 2 args, expect 1 result */
+    if (lua_pcall(L, 2, 1, 0) == LUA_OK) {
+        /* Return the callback's result to Lua */
+        return 1;
+    } else {
+        /* Propagate error */
+        return lua_error(L);
+    }
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    /* Register C function */
+    lua_pushcfunction(L, call_callback);
+    lua_setglobal(L, "call_callback");
+    
+    /* Use it from Lua */
+    luaL_dostring(L,
+        "local result = call_callback(function(msg, num)\n"
+        "  print('Callback called:', msg, num)\n"
+        "  return num * 2\n"
+        "end)\n"
+        "print('Result:', result)"
+    );
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+## Complete Example: Calculator
+
+Here's a complete example that loads a Lua calculator module and uses it:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    if (L == NULL) {
+        fprintf(stderr, "Cannot create Lua state\n");
+        return EXIT_FAILURE;
+    }
+    
+    luaL_openlibs(L);
+    
+    /* Define a calculator module in Lua */
+    const char *calculator = 
+        "local calc = {}\n"
+        "\n"
+        "function calc.add(a, b)\n"
+        "  return a + b\n"
+        "end\n"
+        "\n"
+        "function calc.multiply(a, b)\n"
+        "  return a * b\n"
+        "end\n"
+        "\n"
+        "function calc.stats(numbers)\n"
+        "  local sum = 0\n"
+        "  for _, v in ipairs(numbers) do\n"
+        "    sum = sum + v\n"
+        "  end\n"
+        "  local avg = sum / #numbers\n"
+        "  return sum, avg, #numbers\n"
+        "end\n"
+        "\n"
+        "return calc";
+    
+    /* Load the calculator module */
+    if (luaL_loadstring(L, calculator) != LUA_OK) {
+        fprintf(stderr, "Load error: %s\n", lua_tostring(L, -1));
+        lua_close(L);
+        return EXIT_FAILURE;
+    }
+    
+    /* Execute to get the module table */
+    if (lua_pcall(L, 0, 1, 0) != LUA_OK) {
+        fprintf(stderr, "Exec error: %s\n", lua_tostring(L, -1));
+        lua_close(L);
+        return EXIT_FAILURE;
+    }
+    
+    /* Module table is now on stack at index -1 */
+    
+    /* Call calc.add(10, 20) */
+    lua_getfield(L, -1, "add");
+    lua_pushnumber(L, 10);
+    lua_pushnumber(L, 20);
+    if (lua_pcall(L, 2, 1, 0) == LUA_OK) {
+        printf("10 + 20 = %g\n", lua_tonumber(L, -1));
+        lua_pop(L, 1);
+    }
+    
+    /* Call calc.stats({5, 10, 15, 20}) */
+    lua_getfield(L, -1, "stats");
+    lua_newtable(L);
+    for (int i = 1; i <= 4; i++) {
+        lua_pushnumber(L, i * 5);
+        lua_seti(L, -2, i);
+    }
+    
+    if (lua_pcall(L, 1, 3, 0) == LUA_OK) {
+        lua_Number sum = lua_tonumber(L, -3);
+        lua_Number avg = lua_tonumber(L, -2);
+        lua_Integer count = lua_tointeger(L, -1);
+        printf("Stats: sum=%g, avg=%g, count=%lld\n", sum, avg, count);
+        lua_pop(L, 3);
+    }
+    
+    lua_pop(L, 1);  /* Pop calculator module */
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+Output:
+```
+10 + 20 = 30
+Stats: sum=50, avg=12.5, count=4
+```
+
+## Best Practices
+
+<Steps>
+  <Step title="Always Use lua_pcall">
+    Prefer `lua_pcall` over `lua_call` to handle errors gracefully
+  </Step>
+  
+  <Step title="Check Return Status">
+    Always check the return value of `lua_pcall` before accessing results
+  </Step>
+  
+  <Step title="Clean the Stack">
+    Pop results and error messages to keep the stack clean
+  </Step>
+  
+  <Step title="Validate Arguments">
+    Use `luaL_check*` functions to validate arguments in C functions
+  </Step>
+  
+  <Step title="Use Error Handlers">
+    Provide error handlers to get stack traces for debugging
+  </Step>
+</Steps>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Error Handling" href="/embedding/error-handling">
+    Learn about error codes, error propagation, and panic functions
+  </Card>
+  <Card title="Stack Manipulation" href="/embedding/stack-manipulation">
+    Review stack operations for complex data exchange
+  </Card>
+</CardGroup>

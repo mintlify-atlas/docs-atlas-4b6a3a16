@@ -1,0 +1,531 @@
+---
+title: Error Handling
+description: Handle errors safely in embedded Lua with protected calls, error codes, and panic handlers
+---
+
+## Lua's Error Model
+
+Lua uses **longjmp-based exceptions** for error handling. When an error occurs:
+
+1. Lua calls `longjmp` to unwind the C stack
+2. Execution jumps to the nearest protected call
+3. The error message is placed on the stack
+
+<Warning>
+Lua's longjmp-based errors bypass C++ destructors and resource cleanup. Never use `lua_call` or `lua_error` in C++ code with pending destructors unless you're inside a protected environment.
+</Warning>
+
+## Protected Calls vs Unprotected Calls
+
+### lua_pcall (Protected)
+
+```c
+LUA_API int (lua_pcall) (lua_State *L, int nargs, int nresults, int errfunc);
+```
+
+Catches errors and returns a status code. Always prefer this:
+
+```c
+lua_getglobal(L, "risky_function");
+int status = lua_pcall(L, 0, 0, 0);
+
+if (status != LUA_OK) {
+    fprintf(stderr, "Error: %s\n", lua_tostring(L, -1));
+    lua_pop(L, 1);  /* Remove error message */
+    /* C code continues normally */
+}
+```
+
+### lua_call (Unprotected)
+
+```c
+LUA_API void (lua_call) (lua_State *L, int nargs, int nresults);
+```
+
+Does not catch errors. If an error occurs, uses `longjmp`:
+
+```c
+/* DANGEROUS: If function errors, this longjmps! */
+lua_getglobal(L, "risky_function");
+lua_call(L, 0, 0);  /* May never return */
+/* Code here might not execute */
+```
+
+<Note>
+Use `lua_call` only when you're already inside a protected environment (e.g., called from Lua) or when you're certain the function cannot error.
+</Note>
+
+## Error Status Codes
+
+Lua API functions return these status codes:
+
+```c
+#define LUA_OK        0  /* No errors */
+#define LUA_YIELD     1  /* Thread yielded */
+#define LUA_ERRRUN    2  /* Runtime error */
+#define LUA_ERRSYNTAX 3  /* Syntax error during compilation */
+#define LUA_ERRMEM    4  /* Memory allocation error */
+#define LUA_ERRERR    5  /* Error while running error handler */
+```
+
+Example checking all codes:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <stdio.h>
+
+const char* status_name(int status) {
+    switch (status) {
+        case LUA_OK:        return "OK";
+        case LUA_YIELD:     return "YIELD";
+        case LUA_ERRRUN:    return "RUNTIME ERROR";
+        case LUA_ERRSYNTAX: return "SYNTAX ERROR";
+        case LUA_ERRMEM:    return "MEMORY ERROR";
+        case LUA_ERRERR:    return "ERROR IN ERROR HANDLER";
+        default:            return "UNKNOWN";
+    }
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    /* Test 1: Syntax error */
+    int status = luaL_loadstring(L, "this is not valid lua code!!!");
+    printf("Syntax test: %s\n", status_name(status));
+    if (status != LUA_OK) {
+        printf("  Error: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    
+    /* Test 2: Runtime error */
+    luaL_loadstring(L, "error('This is a runtime error')");
+    status = lua_pcall(L, 0, 0, 0);
+    printf("Runtime test: %s\n", status_name(status));
+    if (status != LUA_OK) {
+        printf("  Error: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    
+    /* Test 3: Successful execution */
+    luaL_loadstring(L, "return 2 + 2");
+    status = lua_pcall(L, 0, 1, 0);
+    printf("Success test: %s\n", status_name(status));
+    if (status == LUA_OK) {
+        printf("  Result: %g\n", lua_tonumber(L, -1));
+        lua_pop(L, 1);
+    }
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+## Raising Errors from C
+
+### lua_error
+
+```c
+LUA_API int (lua_error) (lua_State *L);
+```
+
+Raises an error with the value at the top of the stack as the error message:
+
+```c
+int my_function(lua_State *L) {
+    if (lua_gettop(L) < 1) {
+        lua_pushstring(L, "missing argument");
+        return lua_error(L);  /* Never returns */
+    }
+    
+    /* Normal processing */
+    lua_pushstring(L, "success");
+    return 1;
+}
+```
+
+<Warning>
+`lua_error` never returns. It performs a longjmp to the nearest protected call.
+</Warning>
+
+### luaL_error (Formatted)
+
+```c
+LUALIB_API int (luaL_error) (lua_State *L, const char *fmt, ...);
+```
+
+Raises an error with a formatted message:
+
+```c
+int divide(lua_State *L) {
+    lua_Number a = luaL_checknumber(L, 1);
+    lua_Number b = luaL_checknumber(L, 2);
+    
+    if (b == 0) {
+        return luaL_error(L, "division by zero: %g / %g", a, b);
+    }
+    
+    lua_pushnumber(L, a / b);
+    return 1;
+}
+```
+
+### luaL_argerror (Argument Error)
+
+```c
+LUALIB_API int (luaL_argerror) (lua_State *L, int arg, const char *extramsg);
+```
+
+Raises an error about a bad argument:
+
+```c
+int my_function(lua_State *L) {
+    if (!lua_isstring(L, 1)) {
+        return luaL_argerror(L, 1, "string expected");
+    }
+    /* ... */
+    return 0;
+}
+```
+
+Generates error message like:
+```
+bad argument #1 to 'my_function' (string expected, got number)
+```
+
+## Argument Checking Functions
+
+The auxiliary library provides safe argument checking functions:
+
+```c
+LUALIB_API lua_Number   (luaL_checknumber)  (lua_State *L, int arg);
+LUALIB_API lua_Integer  (luaL_checkinteger) (lua_State *L, int arg);
+LUALIB_API const char * (luaL_checkstring)  (lua_State *L, int arg);
+LUALIB_API void         (luaL_checktype)    (lua_State *L, int arg, int t);
+LUALIB_API void         (luaL_checkany)     (lua_State *L, int arg);
+```
+
+These automatically raise errors if the argument is invalid:
+
+```c
+int safe_add(lua_State *L) {
+    /* Automatically errors if arguments aren't numbers */
+    lua_Number a = luaL_checknumber(L, 1);
+    lua_Number b = luaL_checknumber(L, 2);
+    
+    lua_pushnumber(L, a + b);
+    return 1;
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    lua_pushcfunction(L, safe_add);
+    lua_setglobal(L, "safe_add");
+    
+    /* This will error with a clear message */
+    if (luaL_dostring(L, "safe_add('not', 'numbers')") != LUA_OK) {
+        printf("Error: %s\n", lua_tostring(L, -1));
+        /* Prints: bad argument #1 to 'safe_add' (number expected, got string) */
+    }
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+## Error Handlers
+
+You can provide an error handler function to `lua_pcall` for custom error processing:
+
+```c
+int error_handler(lua_State *L) {
+    const char *msg = lua_tostring(L, 1);
+    if (msg == NULL) {  /* Non-string error object? */
+        if (luaL_callmeta(L, 1, "__tostring") && lua_type(L, -1) == LUA_TSTRING)
+            return 1;  /* Use metamethod result */
+        else
+            msg = lua_pushfstring(L, "(error object is a %s value)",
+                                     luaL_typename(L, 1));
+    }
+    
+    /* Add stack traceback */
+    luaL_traceback(L, L, msg, 1);
+    return 1;  /* Return the traceback */
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    /* Load code that will error */
+    const char *code = 
+        "function level3()\n"
+        "  error('Something went wrong at level 3!')\n"
+        "end\n"
+        "\n"
+        "function level2()\n"
+        "  level3()\n"
+        "end\n"
+        "\n"
+        "function level1()\n"
+        "  level2()\n"
+        "end\n"
+        "\n"
+        "level1()";
+    
+    luaL_loadstring(L, code);
+    
+    /* Push error handler */
+    lua_pushcfunction(L, error_handler);
+    lua_insert(L, -2);  /* Put it below the chunk */
+    
+    /* Call with error handler at index -2 */
+    int status = lua_pcall(L, 0, 0, -2);
+    
+    if (status != LUA_OK) {
+        fprintf(stderr, "Error with traceback:\n%s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    
+    lua_pop(L, 1);  /* Remove error handler */
+    lua_close(L);
+    return 0;
+}
+```
+
+Output:
+```
+Error with traceback:
+Something went wrong at level 3!
+stack traceback:
+    [string "..."]:2: in function 'level3'
+    [string "..."]:6: in function 'level2'
+    [string "..."]:10: in function 'level1'
+    [string "..."]:12: in main chunk
+```
+
+## The Panic Function
+
+When an error occurs outside any protected environment, Lua calls the **panic function**:
+
+```c
+LUA_API lua_CFunction (lua_atpanic) (lua_State *L, lua_CFunction panicf);
+```
+
+The default panic function prints a message and calls `abort()`. You can set a custom panic function:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <setjmp.h>
+
+static jmp_buf panic_jmp;
+
+int custom_panic(lua_State *L) {
+    const char *msg = lua_tostring(L, -1);
+    fprintf(stderr, "PANIC: %s\n", msg ? msg : "unknown error");
+    
+    /* Instead of aborting, jump back to safe location */
+    longjmp(panic_jmp, 1);
+    
+    return 0;  /* Never reached */
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    
+    /* Set custom panic handler */
+    lua_atpanic(L, custom_panic);
+    
+    if (setjmp(panic_jmp) == 0) {
+        /* Normal execution */
+        luaL_openlibs(L);
+        
+        /* This will cause a panic because there's no pcall */
+        luaL_loadstring(L, "error('Unprotected error!')");
+        lua_call(L, 0, 0);  /* PANIC! */
+        
+        printf("This line never executes\n");
+    } else {
+        /* Returned from panic via longjmp */
+        printf("Recovered from panic\n");
+    }
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+<Warning>
+The panic function is a last resort. Design your code to always use protected calls and never reach the panic function in normal operation.
+</Warning>
+
+## Memory Errors
+
+Memory allocation errors (`LUA_ERRMEM`) are special:
+
+- They can occur at any time during Lua execution
+- Lua has a pre-allocated error message for memory errors
+- The panic function is called if memory error occurs during error handling
+
+```c
+int status = lua_pcall(L, 0, 0, 0);
+
+if (status == LUA_ERRMEM) {
+    fprintf(stderr, "Out of memory!\n");
+    /* Try to free resources, reduce memory usage, etc. */
+}
+```
+
+## Complete Error Handling Example
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+/* Custom error handler with traceback */
+int traceback_handler(lua_State *L) {
+    luaL_traceback(L, L, lua_tostring(L, 1), 1);
+    return 1;
+}
+
+/* Safe execution wrapper */
+int safe_execute(lua_State *L, const char *code) {
+    int status;
+    int base = lua_gettop(L);
+    
+    /* Push error handler */
+    lua_pushcfunction(L, traceback_handler);
+    int errfunc = lua_gettop(L);
+    
+    /* Load the code */
+    status = luaL_loadstring(L, code);
+    if (status != LUA_OK) {
+        fprintf(stderr, "Load error: %s\n", lua_tostring(L, -1));
+        lua_settop(L, base);
+        return status;
+    }
+    
+    /* Execute with error handler */
+    status = lua_pcall(L, 0, LUA_MULTRET, errfunc);
+    
+    /* Remove error handler */
+    lua_remove(L, errfunc);
+    
+    if (status != LUA_OK) {
+        fprintf(stderr, "Execution error: %s\n", lua_tostring(L, -1));
+        lua_settop(L, base);
+        return status;
+    }
+    
+    return LUA_OK;
+}
+
+/* C function that validates arguments */
+int safe_divide(lua_State *L) {
+    lua_Number a = luaL_checknumber(L, 1);
+    lua_Number b = luaL_checknumber(L, 2);
+    
+    if (b == 0.0) {
+        return luaL_error(L, "division by zero");
+    }
+    
+    lua_pushnumber(L, a / b);
+    return 1;
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    if (L == NULL) {
+        fprintf(stderr, "Cannot create Lua state\n");
+        return EXIT_FAILURE;
+    }
+    
+    luaL_openlibs(L);
+    
+    /* Register C function */
+    lua_pushcfunction(L, safe_divide);
+    lua_setglobal(L, "safe_divide");
+    
+    /* Test 1: Valid division */
+    printf("Test 1: Valid division\n");
+    safe_execute(L, "print('10 / 2 =', safe_divide(10, 2))");
+    
+    /* Test 2: Division by zero */
+    printf("\nTest 2: Division by zero\n");
+    safe_execute(L, "print(safe_divide(10, 0))");
+    
+    /* Test 3: Type error */
+    printf("\nTest 3: Type error\n");
+    safe_execute(L, "print(safe_divide('ten', 'two'))");
+    
+    /* Test 4: Nested error with traceback */
+    printf("\nTest 4: Nested error\n");
+    safe_execute(L,
+        "function f1()\n"
+        "  f2()\n"
+        "end\n"
+        "\n"
+        "function f2()\n"
+        "  f3()\n"
+        "end\n"
+        "\n"
+        "function f3()\n"
+        "  safe_divide(10, 0)\n"
+        "end\n"
+        "\n"
+        "f1()"
+    );
+    
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+## Best Practices
+
+<Steps>
+  <Step title="Always Use Protected Calls">
+    Use `lua_pcall` instead of `lua_call` unless you're certain the code cannot error
+  </Step>
+  
+  <Step title="Check Status Codes">
+    Always check the return value of `lua_pcall` and handle errors appropriately
+  </Step>
+  
+  <Step title="Validate Arguments">
+    Use `luaL_check*` functions to validate arguments to C functions
+  </Step>
+  
+  <Step title="Provide Error Handlers">
+    Use error handler functions with `lua_pcall` to get stack tracebacks
+  </Step>
+  
+  <Step title="Clean the Stack">
+    Always pop error messages from the stack after handling them
+  </Step>
+  
+  <Step title="Use Descriptive Messages">
+    Provide clear, actionable error messages with `luaL_error`
+  </Step>
+</Steps>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="C API Basics" href="/embedding/c-api-basics">
+    Review state management and library loading
+  </Card>
+  <Card title="Stack Manipulation" href="/embedding/stack-manipulation">
+    Learn more about working with the Lua stack
+  </Card>
+</CardGroup>

@@ -1,0 +1,161 @@
+---
+title: Auxiliary Library Overview
+description: Introduction to Lua's auxiliary library (lauxlib) for building Lua libraries
+---
+
+The auxiliary library (lauxlib) provides higher-level functions for common tasks when building Lua libraries and applications. These functions are built on top of the core Lua C API (lua.h) and provide convenience wrappers for frequent operations.
+
+## What is the Auxiliary Library?
+
+The auxiliary library is a layer of convenience functions designed to make common C API tasks easier and safer. While the core Lua C API provides the fundamental building blocks, the auxiliary library provides pre-built solutions for:
+
+- Type checking and argument validation
+- Error handling and reporting
+- Loading and executing Lua code
+- Creating and managing metatables
+- Building string buffers efficiently
+- Registering C functions as modules
+
+<Note>
+All functions in the auxiliary library use only the official Lua C API. Any function declared in lauxlib.h could theoretically be written as an application function.
+</Note>
+
+## lauxlib.h vs lua.h
+
+The key differences between the core API and the auxiliary library:
+
+| Core API (lua.h) | Auxiliary Library (lauxlib.h) |
+|------------------|-------------------------------|
+| Low-level operations | High-level convenience functions |
+| Minimal error checking | Built-in type checking and validation |
+| Manual stack manipulation | Simplified argument handling |
+| Direct state operations | Safe wrappers with error reporting |
+
+### When to Use the Auxiliary Library
+
+Use the auxiliary library when:
+
+- **Building C modules for Lua** - The module registration functions make it easy to expose C functions to Lua
+- **Validating function arguments** - Type checking functions ensure arguments are correct before use
+- **Handling errors gracefully** - Error reporting functions provide consistent, informative error messages
+- **Loading Lua code** - Convenience functions for loading files and strings
+- **Building strings efficiently** - The buffer system avoids repeated allocations
+
+Use the core API directly when:
+
+- **Maximum performance is critical** - Avoiding the overhead of validation checks
+- **Fine-grained control is needed** - Direct stack manipulation for complex operations
+- **Building low-level infrastructure** - Implementing custom memory allocators, etc.
+
+## Creating a Lua State
+
+One of the most common uses of the auxiliary library is creating a new Lua state:
+
+### luaL_newstate vs lua_newstate
+
+```c
+// Using the auxiliary library (recommended for most applications)
+lua_State *L = luaL_newstate();
+if (L == NULL) {
+    fprintf(stderr, "Cannot create Lua state: not enough memory\n");
+    return EXIT_FAILURE;
+}
+```
+
+```c
+// Using the core API (for custom allocators)
+lua_State *L = lua_newstate(my_alloc_function, userdata, seed);
+if (L == NULL) {
+    fprintf(stderr, "Cannot create Lua state\n");
+    return EXIT_FAILURE;
+}
+```
+
+**luaL_newstate** provides:
+
+- Default memory allocator using `malloc`/`realloc`/`free`
+- Automatic panic function that prints errors
+- Warning system enabled by default
+- Random seed generation
+
+<ParamField path="Returns" type="lua_State *">
+  Returns the new Lua state, or `NULL` if there is not enough memory.
+</ParamField>
+
+### Complete Example
+
+Here's a complete example showing how to create a Lua state with the auxiliary library:
+
+```c
+#include <stdio.h>
+#include <stdlib.h>
+#include "lua.h"
+#include "lauxlib.h"
+#include "lualib.h"
+
+int main(void) {
+    // Create a new Lua state
+    lua_State *L = luaL_newstate();
+    if (L == NULL) {
+        fprintf(stderr, "Cannot create Lua state: not enough memory\n");
+        return EXIT_FAILURE;
+    }
+
+    // Open standard libraries
+    luaL_openlibs(L);
+
+    // Execute a simple Lua script
+    if (luaL_dostring(L, "print('Hello from Lua!')") != LUA_OK) {
+        fprintf(stderr, "Error: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+
+    // Clean up
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+## Key Constants
+
+The auxiliary library defines several important constants:
+
+```c
+#define LUA_GNAME "_G"              // Global table name
+#define LUA_LOADED_TABLE "_LOADED"  // Registry key for loaded modules
+#define LUA_PRELOAD_TABLE "_PRELOAD" // Registry key for preloaded loaders
+#define LUA_ERRFILE (LUA_ERRERR+1)  // Error code for file errors
+#define LUA_NOREF (-2)              // No reference
+#define LUA_REFNIL (-1)             // Reference to nil
+```
+
+## Error Codes
+
+When loading files with `luaL_loadfilex`, you may encounter:
+
+- **LUA_OK** (0) - Success
+- **LUA_ERRSYNTAX** - Syntax error during precompilation
+- **LUA_ERRMEM** - Memory allocation error
+- **LUA_ERRFILE** - File-related error (cannot open/read)
+
+## Including the Auxiliary Library
+
+To use the auxiliary library in your C code:
+
+```c
+#include "lua.h"      // Core API
+#include "lauxlib.h"  // Auxiliary library
+#include "lualib.h"   // Standard libraries
+```
+
+<Note>
+Always include lua.h before lauxlib.h, as the auxiliary library depends on the core API definitions.
+</Note>
+
+## Next Steps
+
+Explore the specific function categories:
+
+- **[Auxiliary Functions](/api/auxiliary-functions)** - Type checking, error handling, loading code
+- **[Buffer System](/api/auxiliary-buffers)** - Efficient string building
+- **[Module Registration](/api/auxiliary-modules)** - Creating and registering C modules

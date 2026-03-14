@@ -1,0 +1,500 @@
+---
+title: Garbage Collector
+description: Functions for controlling and configuring Lua's garbage collector
+---
+
+Lua uses automatic memory management with a garbage collector. The C API provides fine-grained control over GC behavior, allowing you to tune performance for your application.
+
+## lua_gc
+
+Controls the garbage collector with various options.
+
+```c
+int lua_gc(lua_State *L, int what, ...);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="what" type="int" required>
+  The GC operation to perform (see options below).
+</ParamField>
+
+<ParamField path="..." type="variadic">
+  Additional arguments depending on the operation.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  Return value depends on the operation. Returns -1 if the GC is stopped internally.
+</ResponseField>
+
+## GC Operations
+
+### LUA_GCSTOP
+
+Stops the garbage collector.
+
+```c
+lua_gc(L, LUA_GCSTOP);
+```
+
+<Note>
+The GC will not run automatically until restarted with `LUA_GCRESTART`.
+</Note>
+
+### Example
+
+```c
+// Stop GC for batch operations
+lua_gc(L, LUA_GCSTOP);
+
+for (int i = 0; i < 1000000; i++) {
+    lua_newtable(L);
+    lua_rawseti(L, -2, i);
+}
+
+lua_gc(L, LUA_GCRESTART);  // Restart GC
+lua_gc(L, LUA_GCCOLLECT);  // Full collection
+```
+
+---
+
+### LUA_GCRESTART
+
+Restarts the garbage collector.
+
+```c
+lua_gc(L, LUA_GCRESTART);
+```
+
+---
+
+### LUA_GCCOLLECT
+
+Performs a full garbage collection cycle.
+
+```c
+lua_gc(L, LUA_GCCOLLECT);
+```
+
+<Note>
+This operation can be slow for large programs. It's useful when you want to ensure all garbage is collected, such as before measuring memory usage.
+</Note>
+
+### Example
+
+```c
+// Measure memory usage
+int before = lua_gc(L, LUA_GCCOUNT) * 1024 + lua_gc(L, LUA_GCCOUNTB);
+
+// Allocate some objects
+for (int i = 0; i < 1000; i++) {
+    lua_newtable(L);
+    lua_pop(L, 1);
+}
+
+lua_gc(L, LUA_GCCOLLECT);  // Collect everything
+
+int after = lua_gc(L, LUA_GCCOUNT) * 1024 + lua_gc(L, LUA_GCCOUNTB);
+printf("Memory used: %d bytes\n", after - before);
+```
+
+---
+
+### LUA_GCCOUNT
+
+Returns the current memory in use in kilobytes.
+
+```c
+int kb = lua_gc(L, LUA_GCCOUNT);
+```
+
+<ResponseField name="return" type="int">
+  Memory in use in kilobytes (total_bytes / 1024).
+</ResponseField>
+
+---
+
+### LUA_GCCOUNTB
+
+Returns the remainder of dividing memory by 1024.
+
+```c
+int bytes = lua_gc(L, LUA_GCCOUNTB);
+```
+
+<ResponseField name="return" type="int">
+  The remainder (total_bytes % 1024).
+</ResponseField>
+
+### Example
+
+```c
+// Get exact memory usage
+int kb = lua_gc(L, LUA_GCCOUNT);
+int b = lua_gc(L, LUA_GCCOUNTB);
+int total_bytes = kb * 1024 + b;
+
+printf("Lua memory usage: %d KB + %d bytes = %d bytes\n", kb, b, total_bytes);
+```
+
+---
+
+### LUA_GCSTEP
+
+Performs an incremental garbage collection step.
+
+```c
+int finished = lua_gc(L, LUA_GCSTEP, size_t stepsize);
+```
+
+<ParamField path="stepsize" type="size_t" required>
+  The "size" of the step (in bytes). If 0, performs a basic indivisible step.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  1 if the step finished a collection cycle, 0 otherwise.
+</ResponseField>
+
+### Example
+
+```c
+// Perform GC incrementally
+for (int i = 0; i < 10; i++) {
+    // Do work
+    lua_newtable(L);
+    lua_pop(L, 1);
+    
+    // Small GC step
+    if (lua_gc(L, LUA_GCSTEP, 100)) {
+        printf("GC cycle completed\n");
+    }
+}
+```
+
+---
+
+### LUA_GCISRUNNING
+
+Checks if the garbage collector is running.
+
+```c
+int running = lua_gc(L, LUA_GCISRUNNING);
+```
+
+<ResponseField name="return" type="int">
+  1 if the GC is running, 0 if stopped.
+</ResponseField>
+
+### Example
+
+```c
+if (lua_gc(L, LUA_GCISRUNNING)) {
+    printf("GC is active\n");
+} else {
+    printf("GC is stopped\n");
+}
+```
+
+---
+
+### LUA_GCGEN
+
+Switches to generational garbage collection mode.
+
+```c
+int prev_mode = lua_gc(L, LUA_GCGEN);
+```
+
+<ResponseField name="return" type="int">
+  The previous mode: `LUA_GCGEN` or `LUA_GCINC`.
+</ResponseField>
+
+<Note>
+Generational GC is optimized for programs with many short-lived objects. It performs minor collections frequently and major collections rarely.
+</Note>
+
+---
+
+### LUA_GCINC
+
+Switches to incremental garbage collection mode (default).
+
+```c
+int prev_mode = lua_gc(L, LUA_GCINC);
+```
+
+<ResponseField name="return" type="int">
+  The previous mode: `LUA_GCGEN` or `LUA_GCINC`.
+</ResponseField>
+
+### Example
+
+```c
+// Try generational mode
+int old_mode = lua_gc(L, LUA_GCGEN);
+printf("Previous mode: %s\n", old_mode == LUA_GCINC ? "incremental" : "generational");
+
+// Run program...
+
+// Switch back if needed
+lua_gc(L, LUA_GCINC);
+```
+
+---
+
+### LUA_GCPARAM
+
+Gets or sets GC parameters.
+
+```c
+int old_value = lua_gc(L, LUA_GCPARAM, int param, int value);
+```
+
+<ParamField path="param" type="int" required>
+  Which parameter to get/set:
+  
+  **Generational mode parameters:**
+  - `LUA_GCPMINORMUL`: Controls frequency of minor collections (default 20%)
+  - `LUA_GCPMAJORMINOR`: Controls shift from major to minor (default 50%)
+  - `LUA_GCPMINORMAJOR`: Controls shift from minor to major (default 70%)
+  
+  **Incremental mode parameters:**
+  - `LUA_GCPPAUSE`: Size of pause between collections (default 250%)
+  - `LUA_GCPSTEPMUL`: GC "speed" multiplier (default 200%)
+  - `LUA_GCPSTEPSIZE`: Size of each GC step (default 200 * sizeof(Table))
+</ParamField>
+
+<ParamField path="value" type="int" required>
+  New value for the parameter (0-1000 representing 0%-1000%). If negative, the parameter is not changed.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  The previous value of the parameter as a percentage.
+</ResponseField>
+
+### Example
+
+```c
+// Get current pause parameter
+int old_pause = lua_gc(L, LUA_GCPARAM, LUA_GCPPAUSE, -1);
+printf("Current GC pause: %d%%\n", old_pause);
+
+// Set to more aggressive (smaller pause)
+lua_gc(L, LUA_GCPARAM, LUA_GCPPAUSE, 150);  // 150%
+
+// Get current step multiplier
+int step_mul = lua_gc(L, LUA_GCPARAM, LUA_GCPSTEPMUL, -1);
+printf("Step multiplier: %d%%\n", step_mul);
+
+// Set to slower GC
+lua_gc(L, LUA_GCPARAM, LUA_GCPSTEPMUL, 100);  // 100%
+```
+
+---
+
+## GC Parameter Details
+
+### Incremental Mode Parameters
+
+**LUA_GCPPAUSE** (default 250)
+
+Controls how long the collector waits before starting a new cycle. A value of 250 means the collector waits for memory to grow 250% before starting a new cycle.
+
+- Lower values (100-200): More frequent collections, lower memory usage, higher CPU usage
+- Higher values (300-500): Less frequent collections, higher memory usage, lower CPU usage
+
+**LUA_GCPSTEPMUL** (default 200)
+
+Controls the speed of the collector relative to memory allocation. A value of 200 means the collector does 2 "work units" for each 1 unit of memory allocated.
+
+- Lower values (100-150): Slower collection, more memory usage
+- Higher values (300-500): Faster collection, less memory usage
+
+**LUA_GCPSTEPSIZE** (default 200 * sizeof(Table))
+
+Controls the size of each incremental step in bytes.
+
+- Smaller values: More frequent but smaller steps
+- Larger values: Less frequent but larger steps
+
+### Generational Mode Parameters
+
+**LUA_GCPMINORMUL** (default 20)
+
+Controls frequency of minor collections. A minor collection runs after this percentage of memory has been allocated since the last collection.
+
+**LUA_GCPMAJORMINOR** (default 50)
+
+A major collection shifts to minor mode when it collects at least this percentage of the new objects.
+
+**LUA_GCPMINORMAJOR** (default 70)
+
+Shifts from minor to major collections when this percentage of objects become old.
+
+---
+
+## Practical Examples
+
+### Memory-Constrained Environment
+
+```c
+void configure_for_low_memory(lua_State *L) {
+    // Use incremental mode with aggressive collection
+    lua_gc(L, LUA_GCINC);
+    
+    // Shorter pause (start GC sooner)
+    lua_gc(L, LUA_GCPARAM, LUA_GCPPAUSE, 150);
+    
+    // Faster collection
+    lua_gc(L, LUA_GCPARAM, LUA_GCPSTEPMUL, 300);
+    
+    printf("Configured for low memory\n");
+}
+```
+
+### Performance-Critical Application
+
+```c
+void configure_for_performance(lua_State *L) {
+    // Try generational mode (good for many short-lived objects)
+    lua_gc(L, LUA_GCGEN);
+    
+    // Or use incremental with less frequent collections
+    // lua_gc(L, LUA_GCINC);
+    // lua_gc(L, LUA_GCPARAM, LUA_GCPPAUSE, 400);
+    // lua_gc(L, LUA_GCPARAM, LUA_GCPSTEPMUL, 100);
+    
+    printf("Configured for performance\n");
+}
+```
+
+### Memory Monitoring
+
+```c
+typedef struct {
+    int peak_kb;
+    int current_kb;
+} MemoryStats;
+
+void update_memory_stats(lua_State *L, MemoryStats *stats) {
+    int kb = lua_gc(L, LUA_GCCOUNT);
+    stats->current_kb = kb;
+    
+    if (kb > stats->peak_kb) {
+        stats->peak_kb = kb;
+    }
+}
+
+void print_memory_report(lua_State *L, MemoryStats *stats) {
+    printf("=== Memory Report ===\n");
+    printf("Current: %d KB\n", stats->current_kb);
+    printf("Peak: %d KB\n", stats->peak_kb);
+    printf("GC running: %s\n", 
+           lua_gc(L, LUA_GCISRUNNING) ? "yes" : "no");
+}
+```
+
+### Controlled GC During Critical Section
+
+```c
+void critical_section_with_gc_control(lua_State *L) {
+    // Save GC state
+    int was_running = lua_gc(L, LUA_GCISRUNNING);
+    
+    // Stop GC for critical section
+    lua_gc(L, LUA_GCSTOP);
+    
+    // Perform time-critical operations
+    for (int i = 0; i < 10000; i++) {
+        lua_newtable(L);
+        // ... populate table ...
+        lua_setglobal(L, "temp");
+    }
+    
+    // Restore GC state
+    if (was_running) {
+        lua_gc(L, LUA_GCRESTART);
+    }
+    
+    // Clean up after critical section
+    lua_gc(L, LUA_GCCOLLECT);
+}
+```
+
+### Incremental Collection Loop
+
+```c
+void incremental_gc_loop(lua_State *L) {
+    const int STEP_SIZE = 1000;
+    int cycles = 0;
+    
+    // Stop automatic GC
+    lua_gc(L, LUA_GCSTOP);
+    
+    while (1) {
+        // Do some work
+        lua_newtable(L);
+        lua_pop(L, 1);
+        
+        // Perform a GC step
+        if (lua_gc(L, LUA_GCSTEP, STEP_SIZE)) {
+            cycles++;
+            printf("Completed GC cycle #%d\n", cycles);
+        }
+        
+        // Check some exit condition
+        // if (done) break;
+    }
+    
+    // Restart automatic GC
+    lua_gc(L, LUA_GCRESTART);
+}
+```
+
+### Benchmarking GC Modes
+
+```c
+#include <time.h>
+
+void benchmark_gc_mode(lua_State *L, int mode, const char *name) {
+    lua_gc(L, mode);
+    lua_gc(L, LUA_GCCOLLECT);  // Start fresh
+    
+    clock_t start = clock();
+    
+    // Workload: create and discard many objects
+    for (int i = 0; i < 100000; i++) {
+        lua_newtable(L);
+        for (int j = 1; j <= 10; j++) {
+            lua_pushnumber(L, j);
+            lua_rawseti(L, -2, j);
+        }
+        lua_pop(L, 1);
+    }
+    
+    clock_t end = clock();
+    double seconds = (double)(end - start) / CLOCKS_PER_SEC;
+    
+    int kb = lua_gc(L, LUA_GCCOUNT);
+    
+    printf("%s mode: %.3f seconds, %d KB memory\n", name, seconds, kb);
+}
+
+void compare_gc_modes(lua_State *L) {
+    printf("Benchmarking GC modes...\n");
+    benchmark_gc_mode(L, LUA_GCINC, "Incremental");
+    benchmark_gc_mode(L, LUA_GCGEN, "Generational");
+}
+```
+
+## Best Practices
+
+1. **Use the default settings** unless you have a specific reason to change them
+2. **Profile before optimizing** - measure memory and performance impact
+3. **In real-time applications**, consider stopping GC during critical frames and running it manually afterward
+4. **For batch processing**, stop GC during the batch and collect afterward
+5. **Monitor memory usage** during development to detect leaks or excessive retention
+6. **Try generational mode** if your application creates many short-lived objects
+7. **Adjust parameters incrementally** and measure the effects

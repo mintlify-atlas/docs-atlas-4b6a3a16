@@ -1,0 +1,355 @@
+---
+title: State Management
+description: Functions for creating, managing, and destroying Lua states and threads
+---
+
+The Lua C API provides functions to create and manage Lua states (virtual machines) and threads. Each Lua state is independent and has its own global environment, stack, and garbage collector.
+
+## lua_newstate
+
+Creates a new Lua state with a custom memory allocator.
+
+```c
+lua_State *lua_newstate(lua_Alloc f, void *ud, unsigned seed);
+```
+
+<ParamField path="f" type="lua_Alloc" required>
+  Memory allocation function. This function will be called for all memory operations in this Lua state.
+  
+  The allocator receives:
+  - `ud`: opaque userdata pointer
+  - `ptr`: pointer to block being reallocated/freed (NULL for new allocations)
+  - `osize`: original size of the block
+  - `nsize`: new requested size (0 to free)
+</ParamField>
+
+<ParamField path="ud" type="void*">
+  Opaque pointer passed to the allocator function. Can be NULL.
+</ParamField>
+
+<ParamField path="seed" type="unsigned">
+  Random seed for hash functions. Use different seeds for different states to avoid hash collision attacks.
+</ParamField>
+
+<ResponseField name="return" type="lua_State*">
+  Pointer to the new Lua state, or NULL if memory allocation fails.
+</ResponseField>
+
+### Example
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <stdlib.h>
+#include <time.h>
+
+// Custom allocator that tracks memory usage
+static void *custom_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
+    size_t *total = (size_t *)ud;
+    
+    if (nsize == 0) {
+        *total -= osize;
+        free(ptr);
+        return NULL;
+    }
+    
+    void *newptr = realloc(ptr, nsize);
+    if (newptr) {
+        *total += nsize - osize;
+    }
+    return newptr;
+}
+
+int main(void) {
+    size_t memory_used = 0;
+    unsigned seed = (unsigned)time(NULL);
+    
+    lua_State *L = lua_newstate(custom_alloc, &memory_used, seed);
+    if (L == NULL) {
+        fprintf(stderr, "Failed to create Lua state\n");
+        return 1;
+    }
+    
+    // Open standard libraries
+    luaL_openlibs(L);
+    
+    // Use the state...
+    luaL_dostring(L, "print('Hello from custom allocator!')");
+    
+    printf("Memory used: %zu bytes\n", memory_used);
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+---
+
+## lua_close
+
+Closes a Lua state and frees all associated memory.
+
+```c
+void lua_close(lua_State *L);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state to close. If this is not the main thread, the function automatically uses the main thread.
+</ParamField>
+
+<Note>
+This function calls the garbage collector to collect all objects, invokes all finalizers, and closes all to-be-closed variables. After calling `lua_close`, the Lua state pointer is invalid and must not be used.
+</Note>
+
+### Example
+
+```c
+lua_State *L = luaL_newstate();
+if (L) {
+    // Use the state
+    luaL_dostring(L, "x = {}");
+    
+    // Clean up
+    lua_close(L);  // All memory freed, finalizers run
+}
+```
+
+---
+
+## lua_newthread
+
+Creates a new coroutine thread within an existing Lua state.
+
+```c
+lua_State *lua_newthread(lua_State *L);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The parent Lua state in which to create the new thread.
+</ParamField>
+
+<ResponseField name="return" type="lua_State*">
+  Pointer to the new thread. The thread is also pushed onto the stack of `L` as a value.
+</ResponseField>
+
+<Note>
+The returned thread shares the global state with `L` but has its own execution stack. The new thread is subject to garbage collection unless you keep a reference to it.
+</Note>
+
+### Example
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    // Create a coroutine
+    lua_State *co = lua_newthread(L);
+    // co is now on top of L's stack
+    
+    // Load a function into the coroutine
+    luaL_loadstring(co, 
+        "for i=1,3 do\n"
+        "  coroutine.yield(i)\n"
+        "end\n"
+        "return 'done'");
+    
+    // Resume the coroutine
+    int nres;
+    int status = lua_resume(co, L, 0, &nres);
+    
+    while (status == LUA_YIELD) {
+        // Get yielded value
+        int value = lua_tointeger(co, -1);
+        printf("Yielded: %d\n", value);
+        lua_pop(co, 1);
+        
+        // Resume again
+        status = lua_resume(co, L, 0, &nres);
+    }
+    
+    if (status == LUA_OK && nres > 0) {
+        printf("Final result: %s\n", lua_tostring(co, -1));
+    }
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+---
+
+## lua_closethread
+
+Resets a coroutine thread and closes all to-be-closed variables.
+
+```c
+int lua_closethread(lua_State *L, lua_State *from);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The thread to close/reset.
+</ParamField>
+
+<ParamField path="from" type="lua_State*">
+  The coroutine that is resetting `L`, or NULL. This parameter is used to set the proper C call count.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  The thread status after closing:
+  - `LUA_OK`: success
+  - Error code if closing to-be-closed variables raised an error
+</ResponseField>
+
+<Warning>
+This function closes all to-be-closed variables in the thread and resets the thread to an initial state. If `L` equals `from`, the function throws an error instead of returning.
+</Warning>
+
+### Example
+
+```c
+lua_State *L = luaL_newstate();
+lua_State *co = lua_newthread(L);
+
+// Use the coroutine...
+luaL_loadstring(co, "return 42");
+lua_resume(co, L, 0, NULL);
+
+// Reset the coroutine for reuse
+int status = lua_closethread(co, NULL);
+if (status == LUA_OK) {
+    printf("Thread reset successfully\n");
+}
+
+lua_close(L);
+```
+
+---
+
+## lua_atpanic
+
+Sets a new panic function for unprotected errors.
+
+```c
+lua_CFunction lua_atpanic(lua_State *L, lua_CFunction panicf);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="panicf" type="lua_CFunction" required>
+  The new panic function. This function is called when an error occurs outside any protected environment.
+  
+  The panic function should not return. If it does, the behavior is undefined.
+</ParamField>
+
+<ResponseField name="return" type="lua_CFunction">
+  The previous panic function.
+</ResponseField>
+
+<Note>
+The panic function is called when Lua encounters an error outside of any `lua_pcall` or similar protected context. The error object is on top of the stack. The default panic function prints the error and calls `exit(EXIT_FAILURE)`.
+</Note>
+
+### Example
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <setjmp.h>
+
+static jmp_buf panic_jump;
+
+static int custom_panic(lua_State *L) {
+    const char *msg = lua_tostring(L, -1);
+    fprintf(stderr, "PANIC: %s\n", msg ? msg : "(no message)");
+    longjmp(panic_jump, 1);
+    return 0;  // Never reached
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    
+    // Set custom panic handler
+    lua_atpanic(L, custom_panic);
+    
+    if (setjmp(panic_jump) == 0) {
+        // Normal execution
+        luaL_openlibs(L);
+        
+        // This would normally crash the program
+        lua_error(L);  // Unprotected error!
+    } else {
+        // Panic was triggered
+        printf("Recovered from panic\n");
+        lua_close(L);
+    }
+    
+    return 0;
+}
+```
+
+---
+
+## lua_version
+
+Returns the version number of the Lua core.
+
+```c
+lua_Number lua_version(lua_State *L);
+```
+
+<ParamField path="L" type="lua_State*">
+  A Lua state (can be NULL in Lua 5.4+, though the parameter is still present for compatibility).
+</ParamField>
+
+<ResponseField name="return" type="lua_Number">
+  The version number as a floating-point value. For example, Lua 5.4.1 returns 504.01.
+  
+  The integer part is `major * 100 + minor`, and the fractional part is the release number.
+</ResponseField>
+
+### Example
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    
+    lua_Number version = lua_version(L);
+    
+    int major = (int)version / 100;
+    int minor = (int)version % 100;
+    double release = version - (int)version;
+    
+    printf("Lua version: %d.%d.%d\n", 
+           major, minor, (int)(release * 100 + 0.5));
+    printf("Version number: %.2f\n", version);
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+### Version Checking
+
+```c
+// Check if we're running Lua 5.4 or later
+if (lua_version(L) >= 504.0) {
+    printf("Lua 5.4 or newer\n");
+}
+
+// Check exact version
+if (lua_version(L) == LUA_VERSION_NUM) {
+    printf("Running expected Lua version\n");
+} else {
+    fprintf(stderr, "Version mismatch!\n");
+}
+```

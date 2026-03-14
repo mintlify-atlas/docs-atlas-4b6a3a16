@@ -1,0 +1,500 @@
+---
+title: Coroutine API
+description: Functions for creating and managing Lua coroutines
+---
+
+Lua's coroutines provide cooperative multitasking. The C API allows you to create coroutines, resume their execution, and yield from them.
+
+## Coroutine Status Codes
+
+```c
+#define LUA_OK        0
+#define LUA_YIELD     1
+#define LUA_ERRRUN    2
+#define LUA_ERRSYNTAX 3
+#define LUA_ERRMEM    4
+#define LUA_ERRERR    5
+```
+
+## Creating Coroutines
+
+### lua_newthread
+
+Creates a new coroutine thread.
+
+```c
+lua_State *lua_newthread(lua_State *L);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The parent Lua state.
+</ParamField>
+
+<ResponseField name="return" type="lua_State*">
+  Pointer to the new thread. The thread is also pushed onto the stack as a Lua value.
+</ResponseField>
+
+<Note>
+The new thread shares the global state with the parent but has its own execution stack. Keep a reference to the thread to prevent garbage collection.
+</Note>
+
+### Example
+
+```c
+lua_State *L = luaL_newstate();
+luaL_openlibs(L);
+
+// Create coroutine
+lua_State *co = lua_newthread(L);
+// co is now on top of L's stack
+
+// Store in registry to prevent GC
+int ref = luaL_ref(L, LUA_REGISTRYINDEX);
+
+// Load code into coroutine
+luaL_loadstring(co, 
+    "local x = 10\n"
+    "coroutine.yield(x)\n"
+    "return x * 2");
+
+// Later, retrieve from registry
+lua_rawgeti(L, LUA_REGISTRYINDEX, ref);
+lua_State *co2 = lua_tothread(L, -1);
+// co2 == co
+```
+
+---
+
+## Resuming Coroutines
+
+### lua_resume
+
+Resumes a suspended coroutine.
+
+```c
+int lua_resume(lua_State *L, lua_State *from, int narg, int *nres);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The coroutine to resume.
+</ParamField>
+
+<ParamField path="from" type="lua_State*" required>
+  The coroutine that is resuming `L`, or NULL if called from the main thread.
+</ParamField>
+
+<ParamField path="narg" type="int" required>
+  Number of arguments on the stack to pass to the coroutine (or to the yield point).
+</ParamField>
+
+<ParamField path="nres" type="int*" required>
+  Output parameter: receives the number of values yielded or returned.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  Status code:
+  - `LUA_OK`: coroutine finished successfully
+  - `LUA_YIELD`: coroutine yielded
+  - `LUA_ERRRUN`: runtime error
+  - `LUA_ERRMEM`: memory allocation error
+  - `LUA_ERRERR`: error in error handler
+</ResponseField>
+
+### Example
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    // Create coroutine
+    lua_State *co = lua_newthread(L);
+    
+    // Load code that yields multiple times
+    luaL_loadstring(co,
+        "for i = 1, 5 do\n"
+        "  coroutine.yield(i, i*i)\n"
+        "end\n"
+        "return 'done'");
+    
+    int nres;
+    int status;
+    
+    // Initial resume (starts the coroutine)
+    status = lua_resume(co, L, 0, &nres);
+    
+    while (status == LUA_YIELD) {
+        printf("Yielded %d value(s):\n", nres);
+        for (int i = -nres; i < 0; i++) {
+            printf("  [%d] = %.0f\n", -i, lua_tonumber(co, i));
+        }
+        
+        // Pop yielded values
+        lua_pop(co, nres);
+        
+        // Resume again
+        status = lua_resume(co, L, 0, &nres);
+    }
+    
+    if (status == LUA_OK) {
+        printf("Coroutine finished. Returned %d value(s):\n", nres);
+        for (int i = -nres; i < 0; i++) {
+            printf("  %s\n", lua_tostring(co, i));
+        }
+    } else {
+        printf("Error: %s\n", lua_tostring(co, -1));
+    }
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+---
+
+## Yielding from C
+
+### lua_yield
+
+Yields a coroutine (macro for lua_yieldk).
+
+```c
+int lua_yield(lua_State *L, int nresults);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The coroutine to yield.
+</ParamField>
+
+<ParamField path="nresults" type="int" required>
+  Number of values on the stack to yield.
+</ParamField>
+
+<Note>
+This macro is defined as `lua_yieldk(L, nresults, 0, NULL)`. It can only be called as the return expression of a C function.
+</Note>
+
+### lua_yieldk
+
+Yields a coroutine with continuation support.
+
+```c
+int lua_yieldk(lua_State *L, int nresults, lua_KContext ctx, lua_KFunction k);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The coroutine to yield.
+</ParamField>
+
+<ParamField path="nresults" type="int" required>
+  Number of values to yield (must be on top of stack).
+</ParamField>
+
+<ParamField path="ctx" type="lua_KContext" required>
+  Context value to pass to the continuation function.
+</ParamField>
+
+<ParamField path="k" type="lua_KFunction" required>
+  Continuation function called when the coroutine is resumed:
+  ```c
+  typedef int (*lua_KFunction)(lua_State *L, int status, lua_KContext ctx);
+  ```
+</ParamField>
+
+<Warning>
+`lua_yieldk` can only be called as part of a return statement:
+```c
+return lua_yieldk(L, nresults, ctx, continuation_func);
+```
+</Warning>
+
+### Example
+
+```c
+// Simple yield example
+static int my_yield(lua_State *L) {
+    lua_pushstring(L, "yielding");
+    return lua_yield(L, 1);  // Yield 1 value
+}
+
+// Yield with continuation
+typedef struct {
+    int counter;
+} YieldContext;
+
+static int yield_continuation(lua_State *L, int status, lua_KContext ctx) {
+    YieldContext *yc = (YieldContext *)ctx;
+    
+    printf("Resumed! Counter: %d\n", yc->counter);
+    yc->counter++;
+    
+    if (yc->counter < 3) {
+        lua_pushnumber(L, yc->counter);
+        return lua_yieldk(L, 1, ctx, yield_continuation);
+    }
+    
+    lua_pushstring(L, "done");
+    return 1;  // Final return
+}
+
+static int yield_multiple(lua_State *L) {
+    static YieldContext yc = {0};
+    
+    lua_pushnumber(L, yc.counter);
+    yc.counter++;
+    
+    return lua_yieldk(L, 1, (lua_KContext)&yc, yield_continuation);
+}
+
+// Register and use
+void test_yield_continuation(lua_State *L) {
+    lua_pushcfunction(L, yield_multiple);
+    lua_setglobal(L, "yield_multiple");
+    
+    lua_State *co = lua_newthread(L);
+    luaL_loadstring(co, "return yield_multiple()");
+    
+    int nres;
+    while (lua_resume(co, L, 0, &nres) == LUA_YIELD) {
+        printf("Got: %.0f\n", lua_tonumber(co, -1));
+        lua_pop(co, nres);
+    }
+}
+```
+
+---
+
+## Status Checking
+
+### lua_status
+
+Returns the status of a thread.
+
+```c
+int lua_status(lua_State *L);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The thread to check.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  Status code:
+  - `LUA_OK`: normal (not yielded, no errors)
+  - `LUA_YIELD`: suspended
+  - Error code: if there was an error
+</ResponseField>
+
+### Example
+
+```c
+void check_coroutine_status(lua_State *co) {
+    int status = lua_status(co);
+    
+    switch (status) {
+        case LUA_OK:
+            if (lua_gettop(co) == 0)
+                printf("Coroutine is new or finished\n");
+            else
+                printf("Coroutine is ready\n");
+            break;
+        case LUA_YIELD:
+            printf("Coroutine is suspended\n");
+            break;
+        case LUA_ERRRUN:
+            printf("Coroutine has a runtime error\n");
+            break;
+        default:
+            printf("Coroutine has an error (code %d)\n", status);
+            break;
+    }
+}
+```
+
+---
+
+### lua_isyieldable
+
+Checks if a coroutine can yield.
+
+```c
+int lua_isyieldable(lua_State *L);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The thread to check.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  1 if the coroutine can yield, 0 otherwise.
+</ResponseField>
+
+<Note>
+A coroutine cannot yield if it's the main thread or if it's inside a non-yieldable C call.
+</Note>
+
+### Example
+
+```c
+static int safe_yield(lua_State *L) {
+    if (!lua_isyieldable(L)) {
+        return luaL_error(L, "cannot yield in this context");
+    }
+    
+    lua_pushstring(L, "yielding");
+    return lua_yield(L, 1);
+}
+```
+
+---
+
+## Practical Examples
+
+### Producer-Consumer Pattern
+
+```c
+static int producer(lua_State *L) {
+    for (int i = 1; i <= 10; i++) {
+        lua_pushnumber(L, i);
+        lua_yield(L, 1);
+    }
+    return 0;
+}
+
+void producer_consumer_example(lua_State *L) {
+    lua_pushcfunction(L, producer);
+    lua_setglobal(L, "producer");
+    
+    lua_State *co = lua_newthread(L);
+    lua_getglobal(co, "producer");
+    
+    int nres;
+    printf("Consuming:");
+    while (lua_resume(co, L, 0, &nres) == LUA_YIELD) {
+        printf(" %.0f", lua_tonumber(co, -1));
+        lua_pop(co, nres);
+    }
+    printf("\n");
+}
+```
+
+### Cooperative Scheduler
+
+```c
+typedef struct {
+    lua_State *co;
+    int status;
+} Task;
+
+void simple_scheduler(lua_State *L, Task *tasks, int count) {
+    int active = count;
+    
+    while (active > 0) {
+        for (int i = 0; i < count; i++) {
+            if (tasks[i].status == LUA_YIELD) {
+                int nres;
+                tasks[i].status = lua_resume(tasks[i].co, L, 0, &nres);
+                
+                if (tasks[i].status == LUA_OK) {
+                    printf("Task %d finished\n", i);
+                    active--;
+                } else if (tasks[i].status == LUA_YIELD) {
+                    printf("Task %d yielded\n", i);
+                    lua_pop(tasks[i].co, nres);
+                } else {
+                    printf("Task %d error: %s\n", i, 
+                           lua_tostring(tasks[i].co, -1));
+                    active--;
+                }
+            }
+        }
+    }
+}
+```
+
+### Async I/O Simulation
+
+```c
+// Context for async operation
+typedef struct {
+    int operation_id;
+    int completed;
+} AsyncContext;
+
+static int async_continuation(lua_State *L, int status, lua_KContext ctx) {
+    AsyncContext *ac = (AsyncContext *)ctx;
+    
+    if (!ac->completed) {
+        // Simulate waiting
+        printf("Operation %d still pending...\n", ac->operation_id);
+        return lua_yieldk(L, 0, ctx, async_continuation);
+    }
+    
+    printf("Operation %d completed!\n", ac->operation_id);
+    lua_pushstring(L, "result data");
+    return 1;
+}
+
+static int async_read(lua_State *L) {
+    static AsyncContext ac = {1, 0};
+    
+    printf("Starting async operation %d\n", ac.operation_id);
+    
+    // Simulate starting async I/O
+    return lua_yieldk(L, 0, (lua_KContext)&ac, async_continuation);
+}
+
+// Usage:
+void test_async(lua_State *L) {
+    lua_pushcfunction(L, async_read);
+    lua_setglobal(L, "async_read");
+    
+    lua_State *co = lua_newthread(L);
+    luaL_loadstring(co, "local data = async_read(); return data");
+    
+    int nres;
+    int count = 0;
+    
+    while (lua_resume(co, L, 0, &nres) == LUA_YIELD) {
+        if (++count == 3) {
+            // Simulate operation completing
+            AsyncContext *ac = (AsyncContext *)0;  // Get from somewhere
+            ac->completed = 1;
+        }
+    }
+}
+```
+
+### Error Handling in Coroutines
+
+```c
+void safe_coroutine_run(lua_State *L, lua_State *co) {
+    int nres;
+    int status = lua_resume(co, L, 0, &nres);
+    
+    while (status == LUA_YIELD) {
+        // Process yielded values
+        for (int i = -nres; i < 0; i++) {
+            printf("Yielded: %s\n", luaL_tolstring(co, i, NULL));
+            lua_pop(co, 1);  // Pop the string from luaL_tolstring
+        }
+        lua_pop(co, nres);
+        
+        status = lua_resume(co, L, 0, &nres);
+    }
+    
+    if (status == LUA_OK) {
+        printf("Coroutine completed successfully\n");
+        // Process return values if any
+    } else {
+        // Handle error
+        const char *err = lua_tostring(co, -1);
+        fprintf(stderr, "Coroutine error: %s\n", err);
+        lua_pop(co, 1);
+    }
+}
+```

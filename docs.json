@@ -1,122 +1,107 @@
 {
   "$schema": "https://mintlify.com/docs.json",
-  "theme": "mint",
-  "name": "Mint Starter Kit",
+  "name": "Lua",
+  "theme": "palm",
   "colors": {
-    "primary": "#16A34A",
-    "light": "#07C983",
-    "dark": "#15803D"
+    "primary": "#07077c",
+    "light": "#7c7cbc",
+    "dark": "#cccce4"
   },
-  "favicon": "/favicon.svg",
+  "favicon": "https://media.brand.dev/14d7bc10-a2d4-4885-ac57-9afbf4b01a34.jpg",
+  "logo": {
+    "light": "https://media.brand.dev/a31ab90a-6b88-4ec7-a520-f1a271590043.png",
+    "dark": "https://media.brand.dev/a31ab90a-6b88-4ec7-a520-f1a271590043.png"
+  },
+  "navbar": {
+    "primary": {
+      "type": "github",
+      "href": "https://github.com/lua/lua"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/lua/lua"
+    }
+  },
   "navigation": {
     "tabs": [
       {
-        "tab": "Guides",
+        "tab": "Documentation",
         "groups": [
           {
-            "group": "Getting started",
+            "group": "Get Started",
             "pages": [
-              "index",
-              "quickstart",
-              "development"
+              "introduction",
+              "installation",
+              "quickstart"
             ]
           },
           {
-            "group": "Customization",
+            "group": "Core Concepts",
             "pages": [
-              "essentials/settings",
-              "essentials/navigation"
+              "concepts/language-basics",
+              "concepts/data-types",
+              "concepts/tables",
+              "concepts/metatables",
+              "concepts/coroutines",
+              "concepts/garbage-collection"
             ]
           },
           {
-            "group": "Writing content",
+            "group": "Embedding Guide",
             "pages": [
-              "essentials/markdown",
-              "essentials/code",
-              "essentials/images",
-              "essentials/reusable-snippets"
+              "embedding/overview",
+              "embedding/c-api-basics",
+              "embedding/stack-manipulation",
+              "embedding/calling-lua",
+              "embedding/error-handling"
             ]
           },
           {
-            "group": "AI tools",
+            "group": "Standard Libraries",
             "pages": [
-              "ai-tools/cursor",
-              "ai-tools/claude-code",
-              "ai-tools/windsurf"
+              "libraries/overview",
+              "libraries/base",
+              "libraries/string",
+              "libraries/table",
+              "libraries/math",
+              "libraries/io",
+              "libraries/os",
+              "libraries/coroutine",
+              "libraries/debug",
+              "libraries/utf8",
+              "libraries/package"
             ]
           }
         ]
       },
       {
-        "tab": "API reference",
+        "tab": "API Reference",
         "groups": [
           {
-            "group": "API documentation",
+            "group": "C API",
             "pages": [
-              "api-reference/introduction"
+              "api/state-management",
+              "api/stack-operations",
+              "api/type-operations",
+              "api/table-operations",
+              "api/function-calls",
+              "api/coroutine-api",
+              "api/garbage-collector",
+              "api/userdata-upvalues"
             ]
           },
           {
-            "group": "Endpoint examples",
+            "group": "Auxiliary Library",
             "pages": [
-              "api-reference/endpoint/get",
-              "api-reference/endpoint/create",
-              "api-reference/endpoint/delete",
-              "api-reference/endpoint/webhook"
+              "api/auxiliary-overview",
+              "api/auxiliary-functions",
+              "api/auxiliary-buffers",
+              "api/auxiliary-modules"
             ]
           }
         ]
       }
-    ],
-    "global": {
-      "anchors": [
-        {
-          "anchor": "Documentation",
-          "href": "https://mintlify.com/docs",
-          "icon": "book-open-cover"
-        },
-        {
-          "anchor": "Blog",
-          "href": "https://mintlify.com/blog",
-          "icon": "newspaper"
-        }
-      ]
-    }
-  },
-  "logo": {
-    "light": "/logo/light.svg",
-    "dark": "/logo/dark.svg"
-  },
-  "navbar": {
-    "links": [
-      {
-        "label": "Support",
-        "href": "mailto:hi@mintlify.com"
-      }
-    ],
-    "primary": {
-      "type": "button",
-      "label": "Dashboard",
-      "href": "https://dashboard.mintlify.com"
-    }
-  },
-  "contextual": {
-    "options": [
-     "copy",
-     "view",
-     "chatgpt",
-     "claude",
-     "perplexity",
-     "mcp",
-     "cursor",
-     "vscode"
-   ]
-  },
-  "footer": {
-    "socials": {
-      "x": "https://x.com/mintlify",
-      "github": "https://github.com/mintlify",
-      "linkedin": "https://linkedin.com/company/mintlify"
-    }
+    ]
   }
 }

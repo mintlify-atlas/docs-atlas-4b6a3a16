@@ -1,0 +1,669 @@
+---
+title: Module Registration
+description: Creating and registering C modules with Lua's auxiliary library
+---
+
+The auxiliary library provides a clean system for registering C functions as Lua modules. This makes it easy to create libraries that can be loaded with Lua's `require` function.
+
+## The luaL_Reg Structure
+
+C functions are registered using an array of `luaL_Reg` structures:
+
+```c
+typedef struct luaL_Reg {
+    const char *name;    // Function name as seen from Lua
+    lua_CFunction func;  // C function pointer
+} luaL_Reg;
+```
+
+The array must be terminated with a `{NULL, NULL}` sentinel:
+
+```c
+static const luaL_Reg mylib[] = {
+    {"add", mylib_add},
+    {"subtract", mylib_subtract},
+    {"multiply", mylib_multiply},
+    {NULL, NULL}  // Sentinel
+};
+```
+
+## Creating a Simple Module
+
+Here's a complete example of creating a simple math library:
+
+```c
+#include "lua.h"
+#include "lauxlib.h"
+
+// Function implementations
+static int mymath_add(lua_State *L) {
+    lua_Number a = luaL_checknumber(L, 1);
+    lua_Number b = luaL_checknumber(L, 2);
+    lua_pushnumber(L, a + b);
+    return 1;
+}
+
+static int mymath_subtract(lua_State *L) {
+    lua_Number a = luaL_checknumber(L, 1);
+    lua_Number b = luaL_checknumber(L, 2);
+    lua_pushnumber(L, a - b);
+    return 1;
+}
+
+static int mymath_multiply(lua_State *L) {
+    lua_Number a = luaL_checknumber(L, 1);
+    lua_Number b = luaL_checknumber(L, 2);
+    lua_pushnumber(L, a * b);
+    return 1;
+}
+
+// Function registry
+static const luaL_Reg mymath_funcs[] = {
+    {"add", mymath_add},
+    {"sub", mymath_subtract},
+    {"mul", mymath_multiply},
+    {NULL, NULL}
+};
+
+// Module loader
+int luaopen_mymath(lua_State *L) {
+    luaL_newlib(L, mymath_funcs);
+    return 1;  // Return the module table
+}
+```
+
+Usage from Lua:
+
+```lua
+local mymath = require("mymath")
+print(mymath.add(10, 20))      -- 30
+print(mymath.sub(100, 25))     -- 75
+print(mymath.mul(6, 7))        -- 42
+```
+
+## Module Registration Functions
+
+### luaL_newlib
+
+Creates a new table and registers all functions in the array.
+
+```c
+#define luaL_newlib(L,l) \
+    (luaL_checkversion(L), luaL_newlibtable(L,l), luaL_setfuncs(L,l,0))
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="l" type="const luaL_Reg[]" required>
+  Array of function registrations
+</ParamField>
+
+```c
+int luaopen_mymodule(lua_State *L) {
+    static const luaL_Reg funcs[] = {
+        {"foo", mymodule_foo},
+        {"bar", mymodule_bar},
+        {NULL, NULL}
+    };
+    
+    luaL_newlib(L, funcs);  // Creates and returns module table
+    return 1;
+}
+```
+
+<Note>
+luaL_newlib automatically calls luaL_checkversion to ensure the Lua core and the library have compatible numeric types.
+</Note>
+
+### luaL_newlibtable
+
+Creates a new table with appropriate size for the library.
+
+```c
+#define luaL_newlibtable(L,l) \
+    lua_createtable(L, 0, sizeof(l)/sizeof((l)[0]) - 1)
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="l" type="const luaL_Reg[]" required>
+  Array of function registrations (used to determine table size)
+</ParamField>
+
+```c
+// Manual module creation (luaL_newlib does this for you)
+int luaopen_mymodule(lua_State *L) {
+    static const luaL_Reg funcs[] = {
+        {"foo", mymodule_foo},
+        {NULL, NULL}
+    };
+    
+    luaL_newlibtable(L, funcs);  // Create table
+    luaL_setfuncs(L, funcs, 0);  // Populate it
+    return 1;
+}
+```
+
+### luaL_setfuncs
+
+Registers all functions in the array into the table at the top of the stack.
+
+```c
+void luaL_setfuncs(lua_State *L, const luaL_Reg *l, int nup);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="l" type="const luaL_Reg *" required>
+  Array of function registrations
+</ParamField>
+
+<ParamField path="nup" type="int" required>
+  Number of upvalues to be associated with each function
+</ParamField>
+
+```c
+// Simple case: no upvalues
+int luaopen_simple(lua_State *L) {
+    static const luaL_Reg funcs[] = {
+        {"func1", simple_func1},
+        {"func2", simple_func2},
+        {NULL, NULL}
+    };
+    
+    lua_newtable(L);
+    luaL_setfuncs(L, funcs, 0);  // No upvalues
+    return 1;
+}
+
+// With upvalues: sharing state across functions
+int luaopen_stateful(lua_State *L) {
+    static const luaL_Reg funcs[] = {
+        {"get", stateful_get},
+        {"set", stateful_set},
+        {NULL, NULL}
+    };
+    
+    lua_newtable(L);              // Module table
+    lua_newtable(L);              // State table (upvalue)
+    luaL_setfuncs(L, funcs, 1);  // Each function gets state table as upvalue
+    return 1;
+}
+
+static int stateful_get(lua_State *L) {
+    const char *key = luaL_checkstring(L, 1);
+    lua_getfield(L, lua_upvalueindex(1), key);  // Access shared state
+    return 1;
+}
+
+static int stateful_set(lua_State *L) {
+    const char *key = luaL_checkstring(L, 1);
+    luaL_checkany(L, 2);
+    lua_setfield(L, lua_upvalueindex(1), key);  // Modify shared state
+    return 0;
+}
+```
+
+### luaL_requiref
+
+Loads a module and registers it in the package system.
+
+```c
+void luaL_requiref(lua_State *L, const char *modname,
+                   lua_CFunction openf, int glb);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="modname" type="const char *" required>
+  The module name
+</ParamField>
+
+<ParamField path="openf" type="lua_CFunction" required>
+  The module opening function
+</ParamField>
+
+<ParamField path="glb" type="int" required>
+  If true, also stores the module in the global table
+</ParamField>
+
+```c
+// Preload a module
+void preload_mymodule(lua_State *L) {
+    luaL_requiref(L, "mymodule", luaopen_mymodule, 1);
+    lua_pop(L, 1);  // Remove module table from stack
+}
+
+// Now from Lua:
+// local m = require("mymodule")  -- Works!
+// mymodule.func()                -- Also works if glb=1
+```
+
+<Note>
+luaL_requiref checks package.loaded first. If the module is already loaded, it doesn't call openf again.
+</Note>
+
+## Creating Object-Oriented Modules
+
+For modules that create objects with methods, use metatables:
+
+```c
+#include "lua.h"
+#include "lauxlib.h"
+
+// Object structure
+typedef struct File {
+    FILE *f;
+    int closed;
+} LuaFile;
+
+// Object methods
+static int file_write(lua_State *L) {
+    LuaFile *lf = (LuaFile *)luaL_checkudata(L, 1, "File");
+    
+    if (lf->closed) {
+        return luaL_error(L, "attempt to use a closed file");
+    }
+    
+    size_t len;
+    const char *data = luaL_checklstring(L, 2, &len);
+    
+    if (fwrite(data, 1, len, lf->f) != len) {
+        return luaL_error(L, "write failed");
+    }
+    
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+static int file_close(lua_State *L) {
+    LuaFile *lf = (LuaFile *)luaL_checkudata(L, 1, "File");
+    
+    if (!lf->closed && lf->f != NULL) {
+        fclose(lf->f);
+        lf->closed = 1;
+    }
+    
+    return 0;
+}
+
+static int file_gc(lua_State *L) {
+    LuaFile *lf = (LuaFile *)lua_touserdata(L, 1);
+    if (lf && !lf->closed && lf->f != NULL) {
+        fclose(lf->f);
+    }
+    return 0;
+}
+
+// Method table
+static const luaL_Reg file_methods[] = {
+    {"write", file_write},
+    {"close", file_close},
+    {NULL, NULL}
+};
+
+// Constructor
+static int file_open(lua_State *L) {
+    const char *filename = luaL_checkstring(L, 1);
+    const char *mode = luaL_optstring(L, 2, "r");
+    
+    LuaFile *lf = (LuaFile *)lua_newuserdata(L, sizeof(LuaFile));
+    lf->f = NULL;
+    lf->closed = 0;
+    
+    luaL_setmetatable(L, "File");
+    
+    lf->f = fopen(filename, mode);
+    if (lf->f == NULL) {
+        return luaL_error(L, "cannot open file: %s", filename);
+    }
+    
+    return 1;
+}
+
+// Module functions
+static const luaL_Reg file_funcs[] = {
+    {"open", file_open},
+    {NULL, NULL}
+};
+
+// Module loader
+int luaopen_file(lua_State *L) {
+    // Create metatable for File objects
+    luaL_newmetatable(L, "File");
+    
+    // Set __index to the metatable itself (methods)
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -2, "__index");
+    
+    // Set __gc metamethod
+    lua_pushcfunction(L, file_gc);
+    lua_setfield(L, -2, "__gc");
+    
+    // Register methods
+    luaL_setfuncs(L, file_methods, 0);
+    
+    // Create module table
+    luaL_newlib(L, file_funcs);
+    
+    return 1;
+}
+```
+
+Usage from Lua:
+
+```lua
+local file = require("file")
+
+local f = file.open("test.txt", "w")
+f:write("Hello, World!\n")
+f:close()
+```
+
+## Module with Constants
+
+Add constant values to your module:
+
+```c
+int luaopen_myconsts(lua_State *L) {
+    static const luaL_Reg funcs[] = {
+        {"process", myconsts_process},
+        {NULL, NULL}
+    };
+    
+    luaL_newlib(L, funcs);
+    
+    // Add integer constants
+    lua_pushinteger(L, 100);
+    lua_setfield(L, -2, "MAX_SIZE");
+    
+    lua_pushinteger(L, 1);
+    lua_setfield(L, -2, "VERSION_MAJOR");
+    
+    lua_pushinteger(L, 0);
+    lua_setfield(L, -2, "VERSION_MINOR");
+    
+    // Add string constants
+    lua_pushstring(L, "1.0.0");
+    lua_setfield(L, -2, "VERSION");
+    
+    return 1;
+}
+```
+
+Usage:
+
+```lua
+local m = require("myconsts")
+print(m.VERSION)        -- "1.0.0"
+print(m.MAX_SIZE)       -- 100
+```
+
+## Submodules
+
+Create modules with submodules:
+
+```c
+int luaopen_parent(lua_State *L) {
+    // Main module functions
+    static const luaL_Reg parent_funcs[] = {
+        {"main_func", parent_main_func},
+        {NULL, NULL}
+    };
+    
+    // Submodule functions
+    static const luaL_Reg child_funcs[] = {
+        {"child_func", parent_child_func},
+        {NULL, NULL}
+    };
+    
+    // Create main module table
+    luaL_newlib(L, parent_funcs);
+    
+    // Create submodule table
+    luaL_newlib(L, child_funcs);
+    lua_setfield(L, -2, "child");  // parent.child = child_table
+    
+    return 1;
+}
+```
+
+Usage:
+
+```lua
+local parent = require("parent")
+parent.main_func()
+parent.child.child_func()
+```
+
+## Module Initialization Pattern
+
+A complete pattern for module initialization:
+
+```c
+#include "lua.h"
+#include "lauxlib.h"
+
+// Module state (optional)
+typedef struct ModState {
+    int initialized;
+    void *data;
+} ModState;
+
+// Forward declarations
+static int mymod_init(lua_State *L);
+static int mymod_cleanup(lua_State *L);
+static int mymod_func(lua_State *L);
+
+// Function registry
+static const luaL_Reg mymod_funcs[] = {
+    {"init", mymod_init},
+    {"cleanup", mymod_cleanup},
+    {"func", mymod_func},
+    {NULL, NULL}
+};
+
+// Module loader
+int luaopen_mymod(lua_State *L) {
+    // Create module table
+    luaL_newlib(L, mymod_funcs);
+    
+    // Add version info
+    lua_pushliteral(L, "1.0.0");
+    lua_setfield(L, -2, "_VERSION");
+    
+    // Initialize module state if needed
+    ModState *state = (ModState *)lua_newuserdata(L, sizeof(ModState));
+    state->initialized = 0;
+    state->data = NULL;
+    
+    // Store state in registry
+    lua_setfield(L, LUA_REGISTRYINDEX, "mymod.state");
+    
+    return 1;
+}
+
+// Function implementations
+static int mymod_init(lua_State *L) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "mymod.state");
+    ModState *state = (ModState *)lua_touserdata(L, -1);
+    
+    if (!state->initialized) {
+        // Perform initialization
+        state->data = malloc(1024);  // Example
+        state->initialized = 1;
+    }
+    
+    lua_pop(L, 1);
+    return 0;
+}
+
+static int mymod_cleanup(lua_State *L) {
+    lua_getfield(L, LUA_REGISTRYINDEX, "mymod.state");
+    ModState *state = (ModState *)lua_touserdata(L, -1);
+    
+    if (state->initialized) {
+        free(state->data);
+        state->data = NULL;
+        state->initialized = 0;
+    }
+    
+    lua_pop(L, 1);
+    return 0;
+}
+
+static int mymod_func(lua_State *L) {
+    // Implementation
+    return 0;
+}
+```
+
+## Dynamic Loading
+
+To make your module loadable as a shared library:
+
+```c
+// Compile as: gcc -shared -fPIC -o mymodule.so mymodule.c -llua
+
+#include "lua.h"
+#include "lauxlib.h"
+
+static int mymodule_hello(lua_State *L) {
+    lua_pushstring(L, "Hello from dynamic module!");
+    return 1;
+}
+
+static const luaL_Reg mymodule_funcs[] = {
+    {"hello", mymodule_hello},
+    {NULL, NULL}
+};
+
+// Entry point for dynamic loading
+// MUST be named luaopen_<modulename>
+LUALIB_API int luaopen_mymodule(lua_State *L) {
+    luaL_newlib(L, mymodule_funcs);
+    return 1;
+}
+```
+
+Usage:
+
+```lua
+-- Place mymodule.so in package.cpath location
+local mymodule = require("mymodule")
+print(mymodule.hello())  -- "Hello from dynamic module!"
+```
+
+## Best Practices
+
+<Note>
+**Module Design Best Practices:**
+
+1. **Version your modules** - Add a `_VERSION` field to your module table
+2. **Use metatables for objects** - Create proper OOP interfaces with `__gc` for cleanup
+3. **Provide clear error messages** - Use `luaL_error` and `luaL_argerror` for helpful errors
+4. **Document your API** - Include comments and examples in your code
+5. **Handle errors gracefully** - Always check for NULL returns and handle allocation failures
+6. **Clean up resources** - Use `__gc` metamethods to release resources when objects are collected
+7. **Avoid global state** - Use upvalues or the registry for module-specific state
+8. **Follow naming conventions** - Use `luaopen_modulename` for your module loader
+</Note>
+
+## Complete Example: JSON Module Skeleton
+
+Here's a skeleton for a more complex module:
+
+```c
+#include "lua.h"
+#include "lauxlib.h"
+
+// Forward declarations
+static int json_encode(lua_State *L);
+static int json_decode(lua_State *L);
+static void encode_value(lua_State *L, int idx, luaL_Buffer *b);
+
+// Module functions
+static const luaL_Reg json_funcs[] = {
+    {"encode", json_encode},
+    {"decode", json_decode},
+    {NULL, NULL}
+};
+
+// Module loader
+int luaopen_json(lua_State *L) {
+    luaL_newlib(L, json_funcs);
+    
+    // Add null singleton
+    lua_newtable(L);
+    luaL_newmetatable(L, "json.null");
+    lua_setmetatable(L, -2);
+    lua_setfield(L, -2, "null");
+    
+    // Version
+    lua_pushliteral(L, "1.0");
+    lua_setfield(L, -2, "_VERSION");
+    
+    return 1;
+}
+
+static int json_encode(lua_State *L) {
+    luaL_checkany(L, 1);
+    
+    luaL_Buffer b;
+    luaL_buffinit(L, &b);
+    
+    encode_value(L, 1, &b);
+    
+    luaL_pushresult(&b);
+    return 1;
+}
+
+static void encode_value(lua_State *L, int idx, luaL_Buffer *b) {
+    switch (lua_type(L, idx)) {
+        case LUA_TNIL:
+            luaL_addstring(b, "null");
+            break;
+        case LUA_TBOOLEAN:
+            luaL_addstring(b, lua_toboolean(L, idx) ? "true" : "false");
+            break;
+        case LUA_TNUMBER:
+            lua_pushvalue(L, idx);
+            luaL_addvalue(b);
+            break;
+        case LUA_TSTRING: {
+            size_t len;
+            const char *s = lua_tolstring(L, idx, &len);
+            luaL_addchar(b, '"');
+            for (size_t i = 0; i < len; i++) {
+                if (s[i] == '"' || s[i] == '\\') {
+                    luaL_addchar(b, '\\');
+                }
+                luaL_addchar(b, s[i]);
+            }
+            luaL_addchar(b, '"');
+            break;
+        }
+        case LUA_TTABLE:
+            // Implement array/object encoding
+            luaL_addstring(b, "{}");  // Simplified
+            break;
+        default:
+            luaL_error(L, "cannot encode %s", luaL_typename(L, idx));
+    }
+}
+
+static int json_decode(lua_State *L) {
+    const char *json = luaL_checkstring(L, 1);
+    // Implement JSON parsing
+    lua_newtable(L);  // Simplified: return empty table
+    return 1;
+}
+```

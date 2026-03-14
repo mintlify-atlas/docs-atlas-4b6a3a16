@@ -1,0 +1,673 @@
+---
+title: Coroutines
+description: Master Lua's cooperative multithreading with coroutines
+---
+
+Coroutines provide cooperative multithreading in Lua, allowing you to pause and resume execution of functions. Unlike OS threads, coroutines are lightweight and cooperative - they explicitly yield control rather than being preempted.
+
+## What are Coroutines?
+
+A coroutine is a thread of execution that can be suspended and resumed. Lua's coroutines are **stackful** - each has its own stack and can suspend from anywhere in the call chain.
+
+From `lua.h:56,72`, coroutines are represented by the `lua_State` type and have type `LUA_TTHREAD`:
+
+```c
+typedef struct lua_State lua_State;
+#define LUA_TTHREAD  8
+```
+
+```lua
+-- Create a coroutine
+local co = coroutine.create(function()
+  print("Hello from coroutine")
+  coroutine.yield()
+  print("Resumed!")
+end)
+
+print(type(co))  -- "thread"
+
+coroutine.resume(co)  -- "Hello from coroutine"
+coroutine.resume(co)  -- "Resumed!"
+```
+
+## Creating Coroutines
+
+<Tabs>
+  <Tab title="coroutine.create">
+    ```lua
+    -- Create a coroutine from a function
+    local co = coroutine.create(function(a, b)
+      print("Arguments:", a, b)
+      coroutine.yield()
+      return a + b
+    end)
+    
+    print(type(co))  -- "thread"
+    
+    local success, result = coroutine.resume(co, 10, 20)
+    -- Prints: Arguments: 10 20
+    -- success = true, result = nil (yielded)
+    
+    success, result = coroutine.resume(co)
+    -- success = true, result = 30 (returned)
+    ```
+  </Tab>
+  
+  <Tab title="coroutine.wrap">
+    ```lua
+    -- Wrapper that returns a function instead of coroutine object
+    local co = coroutine.wrap(function(a, b)
+      print("Arguments:", a, b)
+      coroutine.yield("yielded value")
+      return a + b
+    end)
+    
+    -- No need to check success, errors propagate
+    local value = co(10, 20)
+    print(value)  -- "yielded value"
+    
+    local sum = co()
+    print(sum)  -- 30
+    ```
+  </Tab>
+</Tabs>
+
+<Note>
+  `coroutine.wrap` is more convenient but doesn't let you check for errors. `coroutine.create` with `coroutine.resume` gives you full control and error handling.
+</Note>
+
+## Coroutine States
+
+A coroutine can be in one of four states:
+
+```lua
+local co = coroutine.create(function()
+  coroutine.yield()
+end)
+
+print(coroutine.status(co))  -- "suspended" (created but not started)
+
+coroutine.resume(co)
+print(coroutine.status(co))  -- "suspended" (yielded)
+
+coroutine.resume(co)
+print(coroutine.status(co))  -- "dead" (finished)
+```
+
+<AccordionGroup>
+  <Accordion title="suspended">
+    The coroutine is created but not yet started, or it has yielded.
+    
+    ```lua
+    local co = coroutine.create(function() end)
+    assert(coroutine.status(co) == "suspended")
+    ```
+  </Accordion>
+  
+  <Accordion title="running">
+    The coroutine is currently executing.
+    
+    ```lua
+    local co = coroutine.create(function()
+      local current, ismain = coroutine.running()
+      print(coroutine.status(current))  -- "running"
+      assert(current == co)
+      assert(not ismain)
+    end)
+    coroutine.resume(co)
+    ```
+  </Accordion>
+  
+  <Accordion title="normal">
+    The coroutine has resumed another coroutine.
+    
+    ```lua
+    local co2 = coroutine.create(function()
+      coroutine.yield()
+    end)
+    
+    local co1 = coroutine.create(function()
+      print(coroutine.status(co1))  -- "running"
+      coroutine.resume(co2)
+      print(coroutine.status(co1))  -- "running"
+    end)
+    
+    coroutine.resume(co1)
+    print(coroutine.status(co1))  -- "normal"
+    ```
+  </Accordion>
+  
+  <Accordion title="dead">
+    The coroutine has finished execution or encountered an error.
+    
+    ```lua
+    local co = coroutine.create(function() return 42 end)
+    coroutine.resume(co)
+    assert(coroutine.status(co) == "dead")
+    
+    -- Can't resume a dead coroutine
+    local success = coroutine.resume(co)
+    assert(not success)  -- false
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Yielding and Resuming
+
+### Basic Yield/Resume
+
+```lua
+local co = coroutine.create(function()
+  print("Start")
+  coroutine.yield()
+  print("Middle")
+  coroutine.yield()
+  print("End")
+end)
+
+coroutine.resume(co)  -- "Start"
+coroutine.resume(co)  -- "Middle"
+coroutine.resume(co)  -- "End"
+```
+
+### Passing Values
+
+From the test suite (`testes/coroutine.lua:22-69`), coroutines can exchange multiple values:
+
+<Tabs>
+  <Tab title="Resume to Yield">
+    ```lua
+    local co = coroutine.create(function(...)
+      print("Received:", ...)
+      local a, b, c = coroutine.yield("yield1", "yield2")
+      print("Received after yield:", a, b, c)
+      return "final1", "final2"
+    end)
+    
+    local success, v1, v2 = coroutine.resume(co, "arg1", "arg2", "arg3")
+    -- Prints: Received: arg1  arg2  arg3
+    print(v1, v2)  -- yield1  yield2
+    
+    success, v1, v2 = coroutine.resume(co, "resume1", "resume2", "resume3")
+    -- Prints: Received after yield: resume1  resume2  resume3
+    print(v1, v2)  -- final1  final2
+    ```
+  </Tab>
+  
+  <Tab title="Multiple Yields">
+    ```lua
+    local co = coroutine.create(function()
+      for i = 1, 5 do
+        print("Iteration", i)
+        coroutine.yield(i * 10)
+      end
+      return "done"
+    end)
+    
+    while coroutine.status(co) ~= "dead" do
+      local success, value = coroutine.resume(co)
+      print("Got:", value)
+    end
+    -- Output:
+    -- Iteration 1
+    -- Got: 10
+    -- Iteration 2
+    -- Got: 20
+    -- ...
+    -- Iteration 5
+    -- Got: 50
+    -- Got: done
+    ```
+  </Tab>
+</Tabs>
+
+### Error Handling
+
+```lua
+local co = coroutine.create(function()
+  error("Something went wrong!")
+end)
+
+local success, err = coroutine.resume(co)
+print(success)  -- false
+print(err)      -- error message with stack trace
+
+-- Coroutine is now dead
+assert(coroutine.status(co) == "dead")
+```
+
+## Yielding Restrictions
+
+From `lua.h:309-318`, there are important constraints:
+
+<Warning>
+  You **cannot yield**:
+  - Across a C call boundary (from C functions called by Lua)
+  - From the main thread
+  - From a metamethod
+  - From a finalizer (`__gc`)
+  
+  Use `coroutine.isyieldable()` to check if yielding is allowed.
+</Warning>
+
+```lua
+local main = coroutine.running()
+print(coroutine.isyieldable(main))  -- false (main thread)
+
+local co = coroutine.create(function()
+  print(coroutine.isyieldable())  -- true
+  coroutine.yield()
+end)
+
+coroutine.resume(co)
+```
+
+### Yieldable C Functions
+
+From `lua.h:109-111`, C functions can support yielding with continuation functions:
+
+```c
+typedef int (*lua_KFunction) (lua_State *L, int status, lua_KContext ctx);
+```
+
+## Common Patterns
+
+### Generators
+
+```lua
+local function range(from, to, step)
+  return coroutine.wrap(function()
+    for i = from, to, step or 1 do
+      coroutine.yield(i)
+    end
+  end)
+end
+
+-- Use like an iterator
+for i in range(1, 5) do
+  print(i)  -- 1, 2, 3, 4, 5
+end
+
+for i in range(10, 1, -2) do
+  print(i)  -- 10, 8, 6, 4, 2
+end
+```
+
+### Producer-Consumer
+
+```lua
+local function producer()
+  return coroutine.create(function()
+    while true do
+      local value = io.read()  -- read input
+      if not value then break end
+      coroutine.yield(value)
+    end
+  end)
+end
+
+local function consumer(prod)
+  while true do
+    local success, value = coroutine.resume(prod)
+    if not success or not value then break end
+    print("Consumed:", value)
+  end
+end
+
+-- Usage
+local prod = producer()
+consumer(prod)
+```
+
+### Iterators
+
+```lua
+local function permutations(arr)
+  local function permgen(a, n)
+    if n == 0 then
+      coroutine.yield(a)
+    else
+      for i = 1, n do
+        a[n], a[i] = a[i], a[n]
+        permgen(a, n - 1)
+        a[n], a[i] = a[i], a[n]
+      end
+    end
+  end
+  
+  return coroutine.wrap(function()
+    permgen(arr, #arr)
+  end)
+end
+
+-- Generate all permutations
+for perm in permutations({1, 2, 3}) do
+  print(table.concat(perm, ", "))
+end
+-- Output:
+-- 2, 3, 1
+-- 3, 2, 1
+-- 3, 1, 2
+-- 1, 3, 2
+-- 2, 1, 3
+-- 1, 2, 3
+```
+
+### Task Scheduler
+
+```lua
+local tasks = {}
+
+local function spawn(func)
+  local co = coroutine.create(func)
+  table.insert(tasks, co)
+  return co
+end
+
+local function wait(seconds)
+  local start = os.clock()
+  while os.clock() - start < seconds do
+    coroutine.yield()
+  end
+end
+
+local function scheduler()
+  while #tasks > 0 do
+    for i = #tasks, 1, -1 do
+      local co = tasks[i]
+      if coroutine.status(co) == "dead" then
+        table.remove(tasks, i)
+      else
+        local success, err = coroutine.resume(co)
+        if not success then
+          print("Task error:", err)
+          table.remove(tasks, i)
+        end
+      end
+    end
+  end
+end
+
+-- Example usage
+spawn(function()
+  for i = 1, 3 do
+    print("Task 1:", i)
+    wait(0.1)
+  end
+end)
+
+spawn(function()
+  for i = 1, 5 do
+    print("Task 2:", i)
+    wait(0.05)
+  end
+end)
+
+scheduler()
+```
+
+### Async/Await Pattern
+
+```lua
+local function async(func)
+  return function(...)
+    local args = {...}
+    return coroutine.create(function()
+      return func(table.unpack(args))
+    end)
+  end
+end
+
+local function await(co)
+  while coroutine.status(co) ~= "dead" do
+    local success, result = coroutine.resume(co)
+    if not success then
+      error(result)
+    end
+    if coroutine.status(co) == "dead" then
+      return result
+    end
+    coroutine.yield()
+  end
+end
+
+-- Example
+local fetchData = async(function(url)
+  print("Fetching:", url)
+  coroutine.yield()  -- simulate async operation
+  coroutine.yield()
+  return "data from " .. url
+end)
+
+local main = coroutine.create(function()
+  local data1 = await(fetchData("http://api1.com"))
+  print("Got:", data1)
+  
+  local data2 = await(fetchData("http://api2.com"))
+  print("Got:", data2)
+end)
+
+-- Run until complete
+while coroutine.status(main) ~= "dead" do
+  coroutine.resume(main)
+end
+```
+
+## Recursive Coroutines
+
+From the test suite (`testes/coroutine.lua:86-97`), coroutines can call themselves recursively:
+
+```lua
+local function factorial(n)
+  coroutine.yield(n)
+  if n <= 1 then
+    return 1
+  else
+    return n * factorial(n - 1)
+  end
+end
+
+local co = coroutine.wrap(factorial)
+
+-- Get intermediate values
+print(co(5))  -- 5
+print(co())   -- 4
+print(co())   -- 3
+print(co())   -- 2
+print(co())   -- 1
+print(co())   -- 120 (final result)
+```
+
+## Coroutine Internals
+
+From `ldo.h` and `lua.h:310-318`, coroutines are implemented with:
+
+<Info>
+  Key coroutine functions from the C API:
+  
+  ```c
+  lua_State *(lua_newthread) (lua_State *L);                    // create coroutine
+  int (lua_resume) (lua_State *L, lua_State *from, int narg, int *nres);  // resume
+  int (lua_yieldk) (lua_State *L, int nresults, lua_KContext ctx, lua_KFunction k);  // yield
+  int (lua_status) (lua_State *L);                              // get status
+  int (lua_isyieldable) (lua_State *L);                         // check if can yield
+  ```
+  
+  Each coroutine has its own stack managed independently.
+</Info>
+
+## Performance Considerations
+
+<AccordionGroup>
+  <Accordion title="Coroutines are lightweight">
+    ```lua
+    -- Can create thousands of coroutines
+    local coroutines = {}
+    for i = 1, 10000 do
+      coroutines[i] = coroutine.create(function()
+        coroutine.yield()
+      end)
+    end
+    
+    -- Minimal memory overhead per coroutine
+    collectgarbage()
+    print(collectgarbage("count"))
+    ```
+  </Accordion>
+  
+  <Accordion title="Yield/Resume overhead is low">
+    Yielding and resuming are much faster than thread context switches, but still have overhead compared to regular function calls.
+    
+    ```lua
+    -- Fast enough for most use cases
+    local co = coroutine.create(function()
+      for i = 1, 1000000 do
+        coroutine.yield(i)
+      end
+    end)
+    
+    local start = os.clock()
+    while coroutine.status(co) ~= "dead" do
+      coroutine.resume(co)
+    end
+    print("Time:", os.clock() - start)
+    ```
+  </Accordion>
+  
+  <Accordion title="Use wrap for cleaner code">
+    `coroutine.wrap` has slightly less overhead than `coroutine.create` + `coroutine.resume` when you don't need error handling.
+    
+    ```lua
+    -- Slightly faster (no status checking)
+    local gen = coroutine.wrap(function()
+      for i = 1, 100 do
+        coroutine.yield(i)
+      end
+    end)
+    
+    for value in gen do
+      process(value)
+    end
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Best Practices
+
+<Steps>
+  <Step title="Use coroutine.wrap for simple generators">
+    ```lua
+    -- Good: simple and clean
+    local function fibonacci()
+      return coroutine.wrap(function()
+        local a, b = 0, 1
+        while true do
+          coroutine.yield(a)
+          a, b = b, a + b
+        end
+      end)
+    end
+    
+    local fib = fibonacci()
+    for i = 1, 10 do
+      print(fib())
+    end
+    ```
+  </Step>
+  
+  <Step title="Check isyieldable before yielding">
+    ```lua
+    local function maybeYield()
+      if coroutine.isyieldable() then
+        coroutine.yield()
+      end
+    end
+    ```
+  </Step>
+  
+  <Step title="Handle errors in resumed coroutines">
+    ```lua
+    local success, result = coroutine.resume(co)
+    if not success then
+      print("Error:", result)
+      -- Handle error appropriately
+    end
+    ```
+  </Step>
+  
+  <Step title="Don't resume dead coroutines">
+    ```lua
+    if coroutine.status(co) ~= "dead" then
+      coroutine.resume(co)
+    end
+    ```
+  </Step>
+</Steps>
+
+## Common Pitfalls
+
+<Warning>
+  **Yielding across C boundaries**: Many standard library functions are implemented in C and cannot yield.
+  
+  ```lua
+  -- This will error!
+  local co = coroutine.create(function()
+    table.sort({3, 1, 2}, function(a, b)
+      coroutine.yield()  -- Error! Can't yield from table.sort
+      return a < b
+    end)
+  end)
+  ```
+</Warning>
+
+<Warning>
+  **Main thread restrictions**: The main thread cannot yield.
+  
+  ```lua
+  -- This errors!
+  coroutine.yield()  -- attempt to yield from outside a coroutine
+  
+  -- Must be in a coroutine
+  local co = coroutine.create(function()
+    coroutine.yield()  -- OK
+  end)
+  ```
+</Warning>
+
+## Debugging Coroutines
+
+```lua
+local function debug_resume(co, ...)
+  print("Resuming coroutine:", co)
+  print("Status before:", coroutine.status(co))
+  
+  local results = {coroutine.resume(co, ...)}
+  local success = table.remove(results, 1)
+  
+  print("Status after:", coroutine.status(co))
+  print("Success:", success)
+  
+  if not success then
+    print("Error:", results[1])
+  else
+    print("Results:", table.unpack(results))
+  end
+  
+  return success, table.unpack(results)
+end
+
+-- Use for debugging
+local co = coroutine.create(function(x)
+  print("In coroutine, x =", x)
+  coroutine.yield("intermediate")
+  return "final"
+end)
+
+debug_resume(co, 42)
+debug_resume(co)
+```
+
+## Next Steps
+
+- [Garbage Collection](/concepts/garbage-collection) - Understanding memory management with coroutines
+- [Language Basics](/concepts/language-basics) - Review fundamental Lua concepts

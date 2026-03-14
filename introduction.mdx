@@ -1,0 +1,179 @@
+---
+title: Introduction
+description: A powerful, efficient, lightweight, embeddable scripting language
+---
+
+<div style={{
+  background: 'linear-gradient(135deg, #07077c 0%, #000066 100%)',
+  color: '#ffffff',
+  padding: '60px 40px',
+  borderRadius: '12px',
+  marginBottom: '40px',
+  textAlign: 'center'
+}}>
+  <h1 style={{
+    fontFamily: 'Georgia, serif',
+    fontSize: '48px',
+    fontWeight: '700',
+    marginBottom: '20px',
+    color: '#ffffff'
+  }}>
+    Lua
+  </h1>
+  <p style={{
+    fontFamily: 'Arial, sans-serif',
+    fontSize: '24px',
+    marginBottom: '30px',
+    color: '#cccce4'
+  }}>
+    A powerful, efficient, lightweight, embeddable scripting language
+  </p>
+  <div style={{ display: 'flex', gap: '16px', justifyContent: 'center', flexWrap: 'wrap' }}>
+    <a href="/quickstart" style={{
+      background: '#060a7a',
+      color: '#ffffff',
+      padding: '12px 32px',
+      borderRadius: '50px',
+      textDecoration: 'none',
+      fontWeight: '600',
+      fontFamily: 'Arial, sans-serif',
+      display: 'inline-block'
+    }}>
+      Get Started
+    </a>
+    <a href="/api/state-management" style={{
+      background: 'transparent',
+      color: '#ffffff',
+      padding: '12px 32px',
+      border: '2px solid #ffffff',
+      borderRadius: '50px',
+      textDecoration: 'none',
+      fontWeight: '600',
+      fontFamily: 'Arial, sans-serif',
+      display: 'inline-block'
+    }}>
+      API Reference
+    </a>
+  </div>
+</div>
+
+## What is Lua?
+
+Lua is a powerful, efficient, lightweight, embeddable scripting language. It supports procedural programming, object-oriented programming, functional programming, data-driven programming, and data description.
+
+Lua combines simple procedural syntax with powerful data description constructs based on associative arrays and extensible semantics. Lua is dynamically typed, runs by interpreting bytecode with a register-based virtual machine, and has automatic memory management with incremental garbage collection, making it ideal for configuration, scripting, and rapid prototyping.
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Lightweight & Fast" icon="gauge-high">
+    Small footprint with fast execution speed. The entire Lua interpreter fits in approximately 280 KB.
+  </Card>
+  <Card title="Embeddable" icon="puzzle-piece">
+    Simple C API makes it easy to embed Lua in applications and extend with C/C++ libraries.
+  </Card>
+  <Card title="Powerful Tables" icon="table">
+    Tables are Lua's only data structuring mechanism, providing arrays, sets, records, and objects.
+  </Card>
+  <Card title="Automatic Memory Management" icon="memory">
+    Incremental garbage collection automatically manages memory allocation and deallocation.
+  </Card>
+  <Card title="First-Class Functions" icon="function">
+    Functions are first-class values with proper lexical scoping and support for closures.
+  </Card>
+  <Card title="Coroutines" icon="arrows-spin">
+    Symmetric coroutines enable cooperative multithreading and powerful control abstractions.
+  </Card>
+  <Card title="Metatables" icon="wand-magic-sparkles">
+    Extensible semantics through metatables and metamethods for operator overloading.
+  </Card>
+  <Card title="Portable" icon="earth-americas">
+    Runs on all platforms with an ANSI C compiler. No external dependencies.
+  </Card>
+</CardGroup>
+
+## Use Cases
+
+Lua is widely used in various domains:
+
+- **Game Development**: Embedded in game engines like Unity, CryEngine, and World of Warcraft
+- **Application Scripting**: Configuration and automation in applications like Adobe Lightroom, VLC, and Wireshark
+- **Embedded Systems**: Control scripts for IoT devices and embedded platforms
+- **Web Development**: Server-side scripting with frameworks like OpenResty and Lapis
+- **Network Applications**: Programmable networking in Cisco routers and load balancers
+- **Scientific Computing**: Numerical computing with libraries like Torch
+
+## Quick Example
+
+Here's a simple Lua script demonstrating key language features:
+
+```lua example.lua lines
+-- Variables and functions
+local function greet(name)
+    return "Hello, " .. name .. "!"
+end
+
+-- Tables (arrays, dictionaries, objects)
+local person = {
+    name = "Lua",
+    version = 5.5,
+    features = {"lightweight", "embeddable", "fast"}
+}
+
+-- Iteration
+for i, feature in ipairs(person.features) do
+    print(i, feature)
+end
+
+-- Metatables for operator overloading
+local mt = {
+    __tostring = function(t)
+        return t.name .. " " .. t.version
+    end
+}
+setmetatable(person, mt)
+
+print(greet(tostring(person)))  -- "Hello, Lua 5.5!"
+```
+
+## Getting Started
+
+<CardGroup cols={3}>
+  <Card title="Installation" icon="download" href="/installation">
+    Install Lua on your system
+  </Card>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Write your first Lua program
+  </Card>
+  <Card title="Embedding Guide" icon="code" href="/embedding/overview">
+    Embed Lua in your C application
+  </Card>
+</CardGroup>
+
+## Learn More
+
+<CardGroup cols={2}>
+  <Card title="Core Concepts" icon="lightbulb" href="/concepts/language-basics">
+    Understand Lua's fundamental concepts and syntax
+  </Card>
+  <Card title="Standard Libraries" icon="book" href="/libraries/overview">
+    Explore Lua's built-in standard libraries
+  </Card>
+  <Card title="C API Reference" icon="brackets-curly" href="/api/state-management">
+    Complete reference for the Lua C API
+  </Card>
+  <Card title="Auxiliary Library" icon="toolbox" href="/api/auxiliary-overview">
+    Helper functions for building Lua libraries
+  </Card>
+</CardGroup>
+
+## Community & Support
+
+- **Official Website**: [lua.org](https://www.lua.org/)
+- **Mailing List**: [lua-l](https://www.lua.org/lua-l.html) - Primary channel for discussions and questions
+- **Source Code**: [GitHub](https://github.com/lua/lua)
+- **Documentation**: [Reference Manual](https://www.lua.org/manual/5.5/)
+
+<Note>
+  This is the official Lua development repository. For bug reports and discussions, please use the [Lua mailing list](https://www.lua.org/lua-l.html) rather than GitHub issues.
+</Note>

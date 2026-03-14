@@ -1,0 +1,218 @@
+---
+title: Standard Libraries Overview
+description: Introduction to Lua's standard libraries and how to load them
+---
+
+Lua provides a set of standard libraries that offer essential functionality for common programming tasks. These libraries are implemented in C and provide efficient, well-tested implementations of fundamental operations.
+
+## Available Libraries
+
+Lua includes the following standard libraries:
+
+<CardGroup cols={2}>
+  <Card title="Base Library" icon="code" href="/libraries/base">
+    Core functions available globally (print, type, pairs, etc.)
+  </Card>
+  <Card title="String Library" icon="text" href="/libraries/string">
+    String manipulation and pattern matching
+  </Card>
+  <Card title="Table Library" icon="table" href="/libraries/table">
+    Table manipulation operations
+  </Card>
+  <Card title="Math Library" icon="calculator" href="/libraries/math">
+    Mathematical functions and constants
+  </Card>
+  <Card title="I/O Library" icon="file" href="/libraries/io">
+    File input and output operations
+  </Card>
+  <Card title="OS Library" icon="desktop" href="/libraries/os">
+    Operating system facilities
+  </Card>
+  <Card title="Coroutine Library" icon="repeat" href="/libraries/coroutine">
+    Coroutine creation and management
+  </Card>
+  <Card title="Debug Library" icon="bug" href="/libraries/debug">
+    Debugging and introspection facilities
+  </Card>
+  <Card title="UTF-8 Library" icon="language" href="/libraries/utf8">
+    UTF-8 string manipulation
+  </Card>
+  <Card title="Package Library" icon="package" href="/libraries/package">
+    Module loading and management
+  </Card>
+</CardGroup>
+
+## Loading Libraries
+
+### Loading All Libraries
+
+The simplest way to load all standard libraries is using `luaL_openlibs`:
+
+```c
+#include "lua.h"
+#include "lualib.h"
+#include "lauxlib.h"
+
+lua_State *L = luaL_newstate();
+luaL_openlibs(L);  // Load all standard libraries
+```
+
+This is defined as a macro in `lualib.h`:
+
+```c
+#define luaL_openlibs(L)    luaL_openselectedlibs(L, ~0, 0)
+```
+
+### Loading Individual Libraries
+
+You can also load libraries individually using their specific loader functions:
+
+```c
+LUAMOD_API int luaopen_base(lua_State *L);
+LUAMOD_API int luaopen_package(lua_State *L);
+LUAMOD_API int luaopen_coroutine(lua_State *L);
+LUAMOD_API int luaopen_debug(lua_State *L);
+LUAMOD_API int luaopen_io(lua_State *L);
+LUAMOD_API int luaopen_math(lua_State *L);
+LUAMOD_API int luaopen_os(lua_State *L);
+LUAMOD_API int luaopen_string(lua_State *L);
+LUAMOD_API int luaopen_table(lua_State *L);
+LUAMOD_API int luaopen_utf8(lua_State *L);
+```
+
+**Example - Loading only specific libraries:**
+
+```c
+lua_State *L = luaL_newstate();
+
+// Load only base and string libraries
+luaopen_base(L);
+luaopen_string(L);
+```
+
+### Selective Loading
+
+For more control, you can use `luaL_openselectedlibs` to load specific libraries:
+
+```c
+void luaL_openselectedlibs(lua_State *L, int load, int preload);
+```
+
+Each library has a constant flag defined in `lualib.h`:
+
+```c
+#define LUA_GLIBK       1                    // base
+#define LUA_LOADLIBK    (LUA_GLIBK << 1)     // package
+#define LUA_COLIBK      (LUA_LOADLIBK << 1)  // coroutine
+#define LUA_DBLIBK      (LUA_COLIBK << 1)    // debug
+#define LUA_IOLIBK      (LUA_DBLIBK << 1)    // io
+#define LUA_MATHLIBK    (LUA_IOLIBK << 1)    // math
+#define LUA_OSLIBK      (LUA_MATHLIBK << 1)  // os
+#define LUA_STRLIBK     (LUA_OSLIBK << 1)    // string
+#define LUA_TABLIBK     (LUA_STRLIBK << 1)   // table
+#define LUA_UTF8LIBK    (LUA_TABLIBK << 1)   // utf8
+```
+
+**Example - Loading base, string, and math:**
+
+```c
+lua_State *L = luaL_newstate();
+int libs = LUA_GLIBK | LUA_STRLIBK | LUA_MATHLIBK;
+luaL_openselectedlibs(L, libs, 0);
+```
+
+## Library Organization
+
+### Base Library
+
+The base library is special - its functions are registered in the global environment rather than in a table. Functions like `print`, `type`, `tonumber`, etc., are immediately available without a prefix.
+
+### Other Libraries
+
+Most other libraries register their functions in a global table:
+
+- `string.*` - String manipulation functions
+- `table.*` - Table operations
+- `math.*` - Mathematical functions
+- `io.*` - Input/output operations
+- `os.*` - Operating system interface
+- `coroutine.*` - Coroutine management
+- `debug.*` - Debugging facilities
+- `utf8.*` - UTF-8 string handling
+- `package.*` - Module loading system
+
+## Usage from Lua
+
+Once libraries are loaded, they can be used directly:
+
+```lua
+-- Base library functions (global)
+print("Hello, World!")
+local t = type(42)  -- "number"
+
+-- String library
+local upper = string.upper("hello")  -- "HELLO"
+local len = string.len("test")       -- 4
+
+-- Math library
+local pi = math.pi
+local sqrt = math.sqrt(16)  -- 4.0
+
+-- Table library
+local t = {3, 1, 4, 1, 5}
+table.sort(t)  -- {1, 1, 3, 4, 5}
+```
+
+## Modular Loading
+
+You can also use `require` to load libraries in Lua code:
+
+```lua
+local math = require "math"
+local string = require "string"
+
+print(math.sin(math.pi / 2))  -- 1.0
+print(string.upper("test"))   -- "TEST"
+```
+
+<Note>
+The `require` function is part of the package library and must be available for this approach to work.
+</Note>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Load only what you need">
+    If you're embedding Lua in a resource-constrained environment, consider loading only the libraries your application requires. This reduces memory footprint and startup time.
+  </Accordion>
+  
+  <Accordion title="Security considerations">
+    Some libraries provide potentially dangerous functionality:
+    - **io**: File system access
+    - **os**: System command execution
+    - **debug**: Can bypass sandboxing
+    - **package**: Can load external code
+    
+    In sandboxed environments, consider not loading these libraries or carefully controlling access to their functions.
+  </Accordion>
+  
+  <Accordion title="Library versions">
+    Library behavior can vary between Lua versions. Always check the Lua version you're using and consult the appropriate documentation for version-specific features.
+  </Accordion>
+</AccordionGroup>
+
+## Source Code Reference
+
+The standard libraries are implemented in the following source files:
+
+- `lbaselib.c` - Base library
+- `lstrlib.c` - String library  
+- `ltablib.c` - Table library
+- `lmathlib.c` - Math library
+- `liolib.c` - I/O library
+- `loslib.c` - OS library
+- `lcorolib.c` - Coroutine library
+- `ldblib.c` - Debug library
+- `lutf8lib.c` - UTF-8 library
+- `loadlib.c` - Package library
+- `lualib.h` - Library constants and declarations

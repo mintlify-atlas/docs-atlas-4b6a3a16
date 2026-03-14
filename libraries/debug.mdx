@@ -1,0 +1,493 @@
+---
+title: Debug Library
+description: Debugging and introspection facilities
+---
+
+The debug library provides functions for debugging and introspecting Lua programs. All functions are in the `debug` module.
+
+<Warning>
+**Security Notice:** The debug library provides low-level access to the Lua runtime and can bypass normal language restrictions. It should not be available in sandboxed environments or untrusted code.
+</Warning>
+
+## Stack Inspection
+
+### debug.getinfo([thread,] f [, what])
+
+Returns information about a function.
+
+**Parameters:**
+- `thread` (optional): thread to inspect
+- `f`: function or stack level (positive for Lua function, negative from top)
+- `what` (optional): string of options (default: "flnSrtu")
+
+**Options:**
+- `f`: function itself
+- `l`: current line
+- `n`: name and namewhat
+- `S`: source, short_src, linedefined, lastlinedefined, what
+- `r`: ftransfer, ntransfer (tail call info)
+- `t`: istailcall
+- `u`: nups, nparams, isvararg
+- `L`: activelines (table)
+
+**Returns:** table with requested fields
+
+```lua
+local function greet(name)
+    local info = debug.getinfo(1, "nSl")
+    print("Function:", info.name)
+    print("Defined at:", info.source, info.linedefined)
+    print("Current line:", info.currentline)
+end
+
+greet("Alice")
+
+-- Get info about a function
+local info = debug.getinfo(greet, "S")
+print("Source:", info.source)
+print("Lines:", info.linedefined, "-", info.lastlinedefined)
+```
+
+### debug.getstack(thread, level)
+
+Returns debug information for a stack level.
+
+**Parameters:**
+- `thread` (optional): thread to inspect
+- `level`: stack level (0 = current function)
+
+**Returns:** true if level exists, false otherwise
+
+```lua
+local function c()
+    for level = 0, 5 do
+        if debug.getstack(level) then
+            local info = debug.getinfo(level, "n")
+            print(level, info.name or "[main]")
+        end
+    end
+end
+
+local function b() c() end
+local function a() b() end
+
+a()
+-- Output:
+-- 0    c
+-- 1    b
+-- 2    a
+-- 3    [main]
+```
+
+## Local Variables
+
+### debug.getlocal([thread,] f, local)
+
+Returns the name and value of a local variable.
+
+**Parameters:**
+- `thread` (optional): thread to inspect
+- `f`: stack level or function
+- `local`: variable index (1-based)
+
+**Returns:** name, value or nil
+
+```lua
+local function test()
+    local x = 10
+    local y = 20
+    
+    -- Get local variables
+    for i = 1, math.huge do
+        local name, value = debug.getlocal(1, i)
+        if not name then break end
+        print(name, value)
+    end
+end
+
+test()
+-- Output:
+-- x    10
+-- y    20
+```
+
+### debug.setlocal([thread,] level, local, value)
+
+Sets the value of a local variable.
+
+**Parameters:**
+- `thread` (optional): thread to modify
+- `level`: stack level
+- `local`: variable index
+- `value`: new value
+
+**Returns:** variable name or nil
+
+```lua
+local function modify()
+    local x = 10
+    print("Before:", x)
+    
+    -- Modify from within
+    debug.setlocal(1, 1, 42)
+    print("After:", x)
+end
+
+modify()
+-- Output:
+-- Before:  10
+-- After:   42
+```
+
+## Upvalues
+
+### debug.getupvalue(f, up)
+
+Returns the name and value of upvalue `up` of function `f`.
+
+**Parameters:**
+- `f`: function
+- `up`: upvalue index (1-based)
+
+**Returns:** name, value or nil
+
+```lua
+local function make_counter()
+    local count = 0
+    return function()
+        count = count + 1
+        return count
+    end
+end
+
+local counter = make_counter()
+counter()
+counter()
+
+local name, value = debug.getupvalue(counter, 1)
+print(name, value)  -- count    2
+```
+
+### debug.setupvalue(f, up, value)
+
+Sets the value of upvalue `up` of function `f`.
+
+**Returns:** upvalue name or nil
+
+```lua
+local function make_counter()
+    local count = 0
+    return function()
+        count = count + 1
+        return count
+    end
+end
+
+local counter = make_counter()
+print(counter())  -- 1
+
+debug.setupvalue(counter, 1, 100)
+print(counter())  -- 101
+```
+
+### debug.upvalueid(f, n)
+
+Returns a unique identifier for upvalue `n` of function `f`.
+
+```lua
+local function make_closure(x)
+    return function() return x end
+end
+
+local f1 = make_closure(10)
+local f2 = make_closure(10)
+local f3 = f1
+
+print(debug.upvalueid(f1, 1) == debug.upvalueid(f2, 1))  -- false (different upvalues)
+print(debug.upvalueid(f1, 1) == debug.upvalueid(f3, 1))  -- true (same function)
+```
+
+### debug.upvaluejoin(f1, n1, f2, n2)
+
+Makes upvalue `n1` of function `f1` refer to upvalue `n2` of function `f2`.
+
+```lua
+local function make_getter_setter(x)
+    local function get() return x end
+    local function set(v) x = v end
+    return get, set
+end
+
+local get1, set1 = make_getter_setter(10)
+local get2, set2 = make_getter_setter(20)
+
+print(get1(), get2())  -- 10    20
+
+-- Join upvalues
+debug.upvaluejoin(get2, 1, get1, 1)
+print(get1(), get2())  -- 10    10
+
+set1(30)
+print(get1(), get2())  -- 30    30
+```
+
+## Metatables
+
+### debug.getmetatable(value)
+
+Returns the metatable of the given value, even if it has a `__metatable` field.
+
+```lua
+local t = {}
+local mt = {__metatable = "protected"}
+setmetatable(t, mt)
+
+print(getmetatable(t))         -- "protected"
+print(debug.getmetatable(t) == mt)  -- true
+```
+
+### debug.setmetatable(value, table)
+
+Sets the metatable for the given value to table (can be nil), even if protected.
+
+**Returns:** value
+
+```lua
+local t = {}
+local mt = {__metatable = "protected"}
+setmetatable(t, mt)
+
+-- Regular setmetatable fails
+local ok = pcall(setmetatable, t, {})
+print(ok)  -- false
+
+-- debug.setmetatable works
+debug.setmetatable(t, {})
+print(getmetatable(t))  -- table: 0x...
+```
+
+## Registry and Userdata
+
+### debug.getregistry()
+
+Returns the registry table (the table where Lua stores global data).
+
+```lua
+local registry = debug.getregistry()
+print(type(registry))  -- "table"
+
+-- Registry contains loaded libraries, etc.
+for k, v in pairs(registry) do
+    if type(k) == "string" then
+        print(k, type(v))
+    end
+end
+```
+
+### debug.getuservalue(u [, n])
+
+Returns the `n`-th user value associated with userdata `u`.
+
+**Returns:** user value, has_value (boolean)
+
+```lua
+-- Only works with userdata created from C
+local ud = io.stdout  -- userdata
+local val, has = debug.getuservalue(ud, 1)
+print(has)  -- true/false
+```
+
+### debug.setuservalue(udata, value [, n])
+
+Sets the `n`-th user value of userdata `udata` to `value`.
+
+**Returns:** udata
+
+## Hooks
+
+### debug.sethook([thread,] hook, mask [, count])
+
+Sets a debug hook function.
+
+**Parameters:**
+- `thread` (optional): thread to hook
+- `hook`: hook function or nil to disable
+- `mask`: string with event types:
+  - `c`: call event
+  - `r`: return event
+  - `l`: line event
+- `count` (optional): call hook every `count` instructions
+
+```lua
+local function trace(event, line)
+    local info = debug.getinfo(2, "nS")
+    print(event, info.name or "?", info.source, line)
+end
+
+-- Hook all calls and returns
+debug.sethook(trace, "cr")
+
+local function test()
+    print("Hello")
+end
+
+test()
+
+-- Disable hook
+debug.sethook()
+```
+
+### debug.gethook([thread])
+
+Returns the current hook settings.
+
+**Returns:** hook, mask, count
+
+```lua
+local function my_hook() end
+debug.sethook(my_hook, "c", 100)
+
+local hook, mask, count = debug.gethook()
+print(hook == my_hook)  -- true
+print(mask)             -- "c"
+print(count)            -- 100
+```
+
+## Tracebacks
+
+### debug.traceback([thread,] [message [, level]])
+
+Returns a string with a traceback of the call stack.
+
+**Parameters:**
+- `thread` (optional): thread to trace
+- `message` (optional): prepend to traceback
+- `level` (optional): where to start (default: 1)
+
+**Returns:** traceback string
+
+```lua
+local function c()
+    print(debug.traceback())
+end
+
+local function b() c() end
+local function a() b() end
+
+a()
+-- Output:
+-- stack traceback:
+--     [C]: in function 'debug.traceback'
+--     file.lua:2: in function 'c'
+--     file.lua:5: in function 'b'
+--     file.lua:6: in function 'a'
+--     file.lua:8: in main chunk
+```
+
+## Common Patterns
+
+<AccordionGroup>
+  <Accordion title="Pretty stack trace">
+    ```lua
+    local function stack_trace()
+        local trace = {}
+        local level = 2  -- skip stack_trace itself
+        
+        while true do
+            local info = debug.getinfo(level, "Snl")
+            if not info then break end
+            
+            local item = string.format("%s:%d in %s",
+                info.short_src,
+                info.currentline,
+                info.name or "?")
+            table.insert(trace, item)
+            level = level + 1
+        end
+        
+        return table.concat(trace, "\n")
+    end
+    ```
+  </Accordion>
+  
+  <Accordion title="Function profiler">
+    ```lua
+    local profile = {}
+    
+    local function start_profile()
+        debug.sethook(function(event)
+            if event == "call" then
+                local info = debug.getinfo(2, "nS")
+                local key = info.name or "anonymous"
+                profile[key] = (profile[key] or 0) + 1
+            end
+        end, "c")
+    end
+    
+    local function stop_profile()
+        debug.sethook()
+        for name, count in pairs(profile) do
+            print(name, count)
+        end
+    end
+    ```
+  </Accordion>
+  
+  <Accordion title="Live variable inspector">
+    ```lua
+    local function inspect_locals(level)
+        level = level or 1
+        local vars = {}
+        local i = 1
+        
+        while true do
+            local name, value = debug.getlocal(level + 1, i)
+            if not name then break end
+            vars[name] = value
+            i = i + 1
+        end
+        
+        return vars
+    end
+    
+    local function test()
+        local x, y, z = 10, 20, 30
+        local vars = inspect_locals()
+        for k, v in pairs(vars) do
+            print(k, v)
+        end
+    end
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Security Implications
+
+<Warning>
+The debug library can:
+- Read and modify any local variable
+- Read and modify any upvalue
+- Bypass metatable protection
+- Access the global registry
+- Set hooks that intercept all code execution
+
+**Never** provide the debug library to untrusted code. In sandboxed environments, either:
+1. Don't load the debug library at all
+2. Provide only safe subset functions
+3. Wrap functions with security checks
+</Warning>
+
+## Performance Considerations
+
+<Note>
+**Debug hooks have overhead:**
+- Line hooks (`"l"`) are expensive - called on every line
+- Call/return hooks (`"cr"`) have moderate cost
+- Count hooks depend on the count value
+
+Use hooks judiciously, especially in production code.
+</Note>
+
+## Reference
+
+Source: `ldblib.c`

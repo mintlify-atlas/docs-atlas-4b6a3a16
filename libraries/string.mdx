@@ -1,0 +1,536 @@
+---
+title: String Library
+description: String manipulation and pattern matching functions
+---
+
+The string library provides functions for string manipulation, pattern matching, and formatting. All functions are available in the `string` table.
+
+## Basic String Operations
+
+### string.len(s)
+
+Returns the length of the string `s`.
+
+**Parameters:**
+- `s`: a string
+
+**Returns:** integer length
+
+```lua
+print(string.len("hello"))      -- 5
+print(string.len(""))           -- 0
+print(string.len("\0\0\0"))     -- 3
+print(#"hello")                 -- 5 (equivalent)
+```
+
+### string.sub(s, i [, j])
+
+Returns a substring of `s` from index `i` to `j` (inclusive). Negative indices count from the end.
+
+**Parameters:**
+- `s`: a string
+- `i`: start index
+- `j` (optional): end index (default: -1, end of string)
+
+**Returns:** substring
+
+```lua
+local s = "Hello, World!"
+print(string.sub(s, 1, 5))      -- "Hello"
+print(string.sub(s, 8))         -- "World!"
+print(string.sub(s, -6))        -- "World!"
+print(string.sub(s, -6, -2))    -- "World"
+print(string.sub(s, 1, 0))      -- "" (empty)
+```
+
+### string.upper(s)
+
+Returns a copy of `s` with all lowercase letters converted to uppercase.
+
+```lua
+print(string.upper("Hello"))    -- "HELLO"
+print(string.upper("123abc"))   -- "123ABC"
+```
+
+### string.lower(s)
+
+Returns a copy of `s` with all uppercase letters converted to lowercase.
+
+```lua
+print(string.lower("WORLD"))    -- "world"
+print(string.lower("Test123"))  -- "test123"
+```
+
+### string.reverse(s)
+
+Returns a string that is the reverse of `s`.
+
+```lua
+print(string.reverse("hello"))  -- "olleh"
+print(string.reverse("12345"))  -- "54321"
+```
+
+### string.rep(s, n [, sep])
+
+Returns a string that is the concatenation of `n` copies of `s`, optionally separated by `sep`.
+
+**Parameters:**
+- `s`: string to repeat
+- `n`: number of repetitions
+- `sep` (optional): separator string
+
+```lua
+print(string.rep("*", 5))           -- "*****"
+print(string.rep("Hi", 3))          -- "HiHiHi"
+print(string.rep("Ho", 3, " "))     -- "Ho Ho Ho"
+print(string.rep("x", 0))           -- ""
+```
+
+## Character Codes
+
+### string.byte(s [, i [, j]])
+
+Returns the internal numerical codes of the characters `s[i]`, `s[i+1]`, ..., `s[j]`.
+
+**Parameters:**
+- `s`: a string
+- `i` (optional): start index (default: 1)
+- `j` (optional): end index (default: i)
+
+**Returns:** one or more integers
+
+```lua
+print(string.byte("abc"))           -- 97
+print(string.byte("abc", 2))        -- 98
+print(string.byte("abc", 1, 3))     -- 97    98    99
+print(string.byte("ABC"))           -- 65
+
+-- Multiple return values
+local a, b, c = string.byte("xyz", 1, 3)
+print(a, b, c)  -- 120   121   122
+```
+
+### string.char(...)
+
+Returns a string where each character has the internal numerical code equal to its corresponding argument.
+
+**Parameters:**
+- `...`: zero or more integers (0-255)
+
+**Returns:** string
+
+```lua
+print(string.char(72, 101, 108, 108, 111))  -- "Hello"
+print(string.char(65, 66, 67))              -- "ABC"
+print(string.char())                        -- ""
+print(string.char(0, 255, 0))               -- "\0\255\0"
+```
+
+## Pattern Matching
+
+Lua patterns are similar to regular expressions but simpler. Special characters:
+
+<Tabs>
+  <Tab title="Character Classes">
+    - `.` - all characters
+    - `%a` - letters
+    - `%c` - control characters
+    - `%d` - digits
+    - `%g` - printable characters except space
+    - `%l` - lowercase letters
+    - `%p` - punctuation characters
+    - `%s` - space characters
+    - `%u` - uppercase letters
+    - `%w` - alphanumeric characters
+    - `%x` - hexadecimal digits
+    - `%z` - character with code 0
+    
+    **Uppercase versions match the complement** (e.g., `%A` = non-letters)
+  </Tab>
+  <Tab title="Modifiers">
+    - `+` - 1 or more repetitions
+    - `*` - 0 or more repetitions
+    - `-` - 0 or more repetitions (minimal)
+    - `?` - optional (0 or 1 occurrence)
+  </Tab>
+  <Tab title="Special">
+    - `^` - anchor to beginning of string
+    - `$` - anchor to end of string
+    - `%` - escape character
+    - `[set]` - character set
+    - `[^set]` - complement of character set
+    - `( )` - captures
+  </Tab>
+</Tabs>
+
+### string.find(s, pattern [, init [, plain]])
+
+Searches for the first match of `pattern` in `s`. Returns the start and end indices, plus any captures.
+
+**Parameters:**
+- `s`: string to search
+- `pattern`: pattern to find
+- `init` (optional): starting position (default: 1)
+- `plain` (optional): if true, turns off pattern matching (default: false)
+
+**Returns:** start, end, captures... or **fail**
+
+```lua
+local s = "hello world"
+
+-- Simple search
+local i, j = string.find(s, "world")
+print(i, j)  -- 7    11
+
+-- Pattern matching
+local i, j = string.find(s, "%w+")
+print(i, j)  -- 1    5 (finds "hello")
+
+-- With captures
+local i, j, word = string.find(s, "(%w+)")
+print(i, j, word)  -- 1    5    hello
+
+-- Plain search (no pattern)
+local i, j = string.find("a.b.c", ".b.", 1, true)
+print(i, j)  -- 2    4
+
+-- Not found
+local result = string.find(s, "xyz")
+print(result)  -- fail
+```
+
+### string.match(s, pattern [, init])
+
+Searchs for the first match of `pattern` in `s`. Returns the captures or the whole match.
+
+**Parameters:**
+- `s`: string to search
+- `pattern`: pattern to match
+- `init` (optional): starting position (default: 1)
+
+**Returns:** captured values or whole match, or **fail**
+
+```lua
+local s = "from 15 to 20"
+
+-- Extract number
+local n = string.match(s, "%d+")
+print(n)  -- "15"
+
+-- Multiple captures
+local from, to = string.match(s, "from (%d+) to (%d+)")
+print(from, to)  -- "15"    "20"
+
+-- Match at position
+local n = string.match(s, "%d+", 10)
+print(n)  -- "20"
+```
+
+### string.gmatch(s, pattern)
+
+Returns an iterator function that, each time it is called, returns the next captures from `pattern` over `s`.
+
+**Parameters:**
+- `s`: string to search
+- `pattern`: pattern to match
+
+**Returns:** iterator function
+
+```lua
+local s = "hello world from Lua"
+
+-- Iterate over words
+for word in string.gmatch(s, "%w+") do
+    print(word)
+end
+-- Output:
+-- hello
+-- world
+-- from
+-- Lua
+
+-- Extract numbers
+for num in string.gmatch("10, 20, 30", "%d+") do
+    print(num)
+end
+-- Output: 10, 20, 30
+
+-- Multiple captures
+local s = "name=John age=30"
+for key, val in string.gmatch(s, "(%w+)=(%w+)") do
+    print(key, val)
+end
+-- Output:
+-- name    John
+-- age     30
+```
+
+### string.gsub(s, pattern, repl [, n])
+
+Returns a copy of `s` with all (or the first `n`) occurrences of `pattern` replaced by `repl`.
+
+**Parameters:**
+- `s`: source string
+- `pattern`: pattern to find
+- `repl`: replacement (string, table, or function)
+- `n` (optional): max number of replacements
+
+**Returns:** modified string, number of replacements made
+
+<CodeGroup>
+```lua String replacement
+local s = "hello world"
+local result = string.gsub(s, "world", "Lua")
+print(result)  -- "hello Lua"
+
+-- With limit
+local result = string.gsub("aa bb cc", "(%w+)", "X", 2)
+print(result)  -- "X X cc"
+```
+
+```lua Function replacement
+local s = "4+5 = 9"
+local result = string.gsub(s, "%d+", function(n)
+    return tonumber(n) * 2
+end)
+print(result)  -- "8+10 = 18"
+```
+
+```lua Table replacement
+local words = {hello = "hi", world = "universe"}
+local s = "hello world"
+local result = string.gsub(s, "%w+", words)
+print(result)  -- "hi universe"
+```
+
+```lua Capture replacement
+local s = "John Doe"
+-- Swap first and last name
+local result = string.gsub(s, "(%w+) (%w+)", "%2, %1")
+print(result)  -- "Doe, John"
+```
+</CodeGroup>
+
+## String Formatting
+
+### string.format(formatstring, ...)
+
+Returns a formatted version of its variable number of arguments following the description given in `formatstring`.
+
+**Format specifiers** (similar to C's `printf`):
+- `%s` - string
+- `%d`, `%i` - integer
+- `%f` - float
+- `%e`, `%E` - exponential notation
+- `%g`, `%G` - compact float representation
+- `%x`, `%X` - hexadecimal
+- `%o` - octal
+- `%c` - character
+- `%q` - quoted string (Lua-safe)
+- `%%` - literal %
+
+```lua
+-- Basic formatting
+print(string.format("Hello, %s!", "World"))
+-- "Hello, World!"
+
+-- Numbers
+print(string.format("%d + %d = %d", 5, 3, 8))
+-- "5 + 3 = 8"
+
+-- Floats with precision
+print(string.format("Pi = %.2f", math.pi))
+-- "Pi = 3.14"
+
+print(string.format("%.4f", 1/3))
+-- "0.3333"
+
+-- Width and padding
+print(string.format("%10s", "hello"))
+-- "     hello"
+
+print(string.format("%-10s", "hello"))
+-- "hello     "
+
+print(string.format("%05d", 42))
+-- "00042"
+
+-- Hexadecimal
+print(string.format("%x", 255))
+-- "ff"
+
+print(string.format("%X", 255))
+-- "FF"
+
+-- Quoted string
+print(string.format("%q", "a string with \"quotes\""))
+-- "a string with \"quotes\""
+```
+
+## Binary Data Packing
+
+### string.pack(fmt, v1, v2, ...)
+
+Returns a binary string containing the values `v1`, `v2`, etc. serialized according to format string `fmt`.
+
+**Format options:**
+- `<` - little endian
+- `>` - big endian
+- `=` - native endian
+- `b` - signed byte
+- `B` - unsigned byte
+- `h` - signed short
+- `H` - unsigned short
+- `i[n]` - signed int (n bytes)
+- `I[n]` - unsigned int (n bytes)
+- `f` - float
+- `d` - double
+- `s[n]` - string preceded by length
+- `z` - zero-terminated string
+- `x` - padding byte
+- `c[n]` - fixed-size string
+
+```lua
+-- Pack integers
+local packed = string.pack("I4I4", 100, 200)
+print(#packed)  -- 8 bytes
+
+-- Pack with specific endianness
+local be = string.pack(">I2", 0x1234)  -- big endian
+local le = string.pack("<I2", 0x1234)  -- little endian
+
+-- Pack string with length
+local packed = string.pack("s4", "hello")
+print(#packed)  -- length prefix + 5
+
+-- Pack mixed types
+local data = string.pack("BHfd", 255, 1000, 3.14, 2.718)
+```
+
+### string.packsize(fmt)
+
+Returns the size of a string resulting from `string.pack` with the given format.
+
+```lua
+print(string.packsize("I4"))      -- 4
+print(string.packsize("I4I4"))    -- 8
+print(string.packsize("fd"))      -- 12 (4 + 8)
+print(string.packsize("c5"))      -- 5
+```
+
+### string.unpack(fmt, s [, pos])
+
+Extracts values from binary string `s` according to format `fmt`. Returns the extracted values plus the position in `s` after the read data.
+
+**Parameters:**
+- `fmt`: format string
+- `s`: binary string
+- `pos` (optional): starting position (default: 1)
+
+**Returns:** unpacked values..., next position
+
+```lua
+-- Unpack integers
+local packed = string.pack("I4I4", 100, 200)
+local a, b, pos = string.unpack("I4I4", packed)
+print(a, b)  -- 100    200
+
+-- Unpack from position
+local data = string.pack("BHI4", 1, 2, 3)
+local val, pos = string.unpack("I4", data, 4)  -- skip B and H
+print(val)  -- 3
+
+-- Unpack mixed types
+local data = string.pack("BHfd", 255, 1000, 3.14, 2.718)
+local b, h, f, d = string.unpack("BHfd", data)
+print(b, h, f, d)  -- 255  1000  3.14  2.718
+```
+
+## Special Functions
+
+### string.dump(function [, strip])
+
+Returns a binary representation of the given function, so that a later `load` on that string returns a copy of the function.
+
+**Parameters:**
+- `function`: a Lua function (not a C function)
+- `strip` (optional): if true, removes debug info (default: false)
+
+**Returns:** binary string
+
+```lua
+local function greet(name)
+    return "Hello, " .. name
+end
+
+-- Dump function
+local bytecode = string.dump(greet)
+
+-- Reload function
+local f = load(bytecode)
+print(f("World"))  -- "Hello, World"
+
+-- Stripped version (smaller)
+local stripped = string.dump(greet, true)
+print(#bytecode, #stripped)  -- stripped is smaller
+```
+
+<Warning>
+Functions dumped with `strip = true` will have no debug information, making debugging harder.
+</Warning>
+
+## Pattern Examples
+
+<AccordionGroup>
+  <Accordion title="Email validation">
+    ```lua
+    local email = "user@example.com"
+    local pattern = "^[%w%.]+@[%w%.]+%.%w+$"
+    
+    if string.match(email, pattern) then
+        print("Valid email")
+    end
+    ```
+  </Accordion>
+  
+  <Accordion title="Extract URL parts">
+    ```lua
+    local url = "https://www.example.com:8080/path?query=value"
+    local protocol, host, port, path = string.match(url, 
+        "^(%w+)://([^:/]+):?(%d*)(.*)$")
+    
+    print(protocol)  -- "https"
+    print(host)      -- "www.example.com"
+    print(port)      -- "8080"
+    print(path)      -- "/path?query=value"
+    ```
+  </Accordion>
+  
+  <Accordion title="Remove extra spaces">
+    ```lua
+    local s = "  hello   world  "
+    -- Trim leading/trailing spaces
+    s = string.gsub(s, "^%s*(.-)%s*$", "%1")
+    print(s)  -- "hello   world"
+    
+    -- Collapse multiple spaces
+    s = string.gsub(s, "%s+", " ")
+    print(s)  -- "hello world"
+    ```
+  </Accordion>
+  
+  <Accordion title="Parse CSV line">
+    ```lua
+    local csv = "John,Doe,30,Engineer"
+    local fields = {}
+    for field in string.gmatch(csv, "([^,]+)") do
+        table.insert(fields, field)
+    end
+    -- fields = {"John", "Doe", "30", "Engineer"}
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Reference
+
+Source: `lstrlib.c` (lines 1851-1869)

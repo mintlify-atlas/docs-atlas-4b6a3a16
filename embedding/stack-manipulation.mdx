@@ -1,0 +1,573 @@
+---
+title: Stack Manipulation
+description: Master the Lua stack for exchanging data between C and Lua
+---
+
+## Understanding the Lua Stack
+
+The Lua stack is the primary mechanism for exchanging data between C and Lua. It's a virtual stack where:
+
+- Values are pushed from C to be read by Lua
+- Results from Lua are pushed to be read by C
+- Stack indices can be positive (bottom-up) or negative (top-down)
+
+```
+Stack indices (positive and negative):
+
+ Top -> -1 -> newest value
+        -2
+        -3
+        -4
+        ...
+Base -> 1  -> oldest value (first pushed)
+        2
+        3
+        4
+        ...
+```
+
+<Note>
+Stack indices start at 1, not 0. Index 0 is invalid.
+</Note>
+
+## Stack Size Operations
+
+### Getting the Stack Size
+
+```c
+LUA_API int (lua_gettop) (lua_State *L);
+```
+
+Returns the index of the top element (equals the number of elements on the stack):
+
+```c
+lua_pushnil(L);
+lua_pushnumber(L, 42);
+lua_pushstring(L, "hello");
+
+int top = lua_gettop(L);  /* Returns 3 */
+```
+
+### Setting the Stack Size
+
+```c
+LUA_API void (lua_settop) (lua_State *L, int idx);
+```
+
+Sets the top of the stack to `idx`. If `idx` is:
+- Positive: stack is expanded with `nil` values or shrunk
+- Negative: pops `(-idx - 1)` elements
+- Zero: empties the stack
+
+```c
+/* Expand stack to 5 elements (padding with nil) */
+lua_settop(L, 5);
+
+/* Empty the stack */
+lua_settop(L, 0);
+```
+
+The common `lua_pop` macro uses `lua_settop`:
+
+```c
+#define lua_pop(L,n) lua_settop(L, -(n)-1)
+```
+
+Example:
+
+```c
+lua_pushnumber(L, 1);
+lua_pushnumber(L, 2);
+lua_pushnumber(L, 3);
+/* Stack: 1, 2, 3 */
+
+lua_pop(L, 1);  /* Remove top element */
+/* Stack: 1, 2 */
+
+lua_pop(L, 2);  /* Remove two elements */
+/* Stack is now empty */
+```
+
+### Checking Stack Space
+
+```c
+LUA_API int (lua_checkstack) (lua_State *L, int n);
+```
+
+Ensures the stack has space for at least `n` extra elements. Returns 1 on success, 0 if it cannot grow the stack.
+
+```c
+if (!lua_checkstack(L, 100)) {
+    fprintf(stderr, "Cannot grow stack\n");
+    return ERROR;
+}
+/* Now safe to push up to 100 elements */
+```
+
+<Warning>
+Lua guarantees at least `LUA_MINSTACK` (20) free slots when calling a C function. If you need more, always check with `lua_checkstack`.
+</Warning>
+
+## Pushing Values to the Stack
+
+### Nil
+
+```c
+LUA_API void (lua_pushnil) (lua_State *L);
+```
+
+```c
+lua_pushnil(L);
+/* Stack: nil */
+```
+
+### Boolean
+
+```c
+LUA_API void (lua_pushboolean) (lua_State *L, int b);
+```
+
+```c
+lua_pushboolean(L, 1);   /* true */
+lua_pushboolean(L, 0);   /* false */
+/* Stack: true, false */
+```
+
+### Numbers
+
+```c
+LUA_API void (lua_pushnumber) (lua_State *L, lua_Number n);
+LUA_API void (lua_pushinteger) (lua_State *L, lua_Integer n);
+```
+
+```c
+lua_pushnumber(L, 3.14);      /* Floating point */
+lua_pushinteger(L, 42);       /* Integer */
+/* Stack: 3.14, 42 */
+```
+
+<Note>
+`lua_Number` is typically `double` and `lua_Integer` is typically `long long` (64-bit integer).
+</Note>
+
+### Strings
+
+```c
+LUA_API const char *(lua_pushstring) (lua_State *L, const char *s);
+LUA_API const char *(lua_pushlstring) (lua_State *L, const char *s, size_t len);
+```
+
+```c
+/* Null-terminated string */
+lua_pushstring(L, "hello");
+
+/* String with explicit length (can contain \0) */
+char data[] = {'w', 'o', 'r', 'l', 'd', '\0', '!'};
+lua_pushlstring(L, data, 7);
+
+/* Stack: "hello", "world\0!" */
+```
+
+<Note>
+Lua makes an internal copy of the string. The returned pointer points to Lua's internal copy, valid as long as the string is on the stack.
+</Note>
+
+### Formatted Strings
+
+```c
+LUA_API const char *(lua_pushfstring) (lua_State *L, const char *fmt, ...);
+```
+
+```c
+const char *msg = lua_pushfstring(L, "Error %d: %s", 404, "Not found");
+/* Stack: "Error 404: Not found" */
+```
+
+Format specifiers:
+- `%s` - string
+- `%d` - integer
+- `%f` - float
+- `%p` - pointer
+- `%%` - literal %
+
+### Light Userdata
+
+```c
+LUA_API void (lua_pushlightuserdata) (lua_State *L, void *p);
+```
+
+```c
+struct MyData *data = malloc(sizeof(struct MyData));
+lua_pushlightuserdata(L, data);
+/* Stack: lightuserdata */
+```
+
+<Warning>
+Light userdata is just a pointer value. Lua does not manage its memory. You must free it yourself.
+</Warning>
+
+### C Functions
+
+```c
+LUA_API void (lua_pushcfunction) (lua_State *L, lua_CFunction f);
+```
+
+```c
+int my_function(lua_State *L) {
+    lua_pushstring(L, "Hello from C");
+    return 1;  /* Number of return values */
+}
+
+lua_pushcfunction(L, my_function);
+lua_setglobal(L, "my_function");
+/* Lua can now call my_function() */
+```
+
+### Pushing Existing Stack Values
+
+```c
+LUA_API void (lua_pushvalue) (lua_State *L, int idx);
+```
+
+```c
+lua_pushnumber(L, 100);
+lua_pushstring(L, "test");
+/* Stack: 100, "test" */
+
+lua_pushvalue(L, 1);  /* Copy element at index 1 */
+/* Stack: 100, "test", 100 */
+
+lua_pushvalue(L, -2); /* Copy second from top */
+/* Stack: 100, "test", 100, "test" */
+```
+
+## Retrieving Values from the Stack
+
+### Type Checking
+
+```c
+LUA_API int (lua_type) (lua_State *L, int idx);
+LUA_API const char *(lua_typename) (lua_State *L, int tp);
+```
+
+Type constants:
+```c
+#define LUA_TNIL           0
+#define LUA_TBOOLEAN       1
+#define LUA_TLIGHTUSERDATA 2
+#define LUA_TNUMBER        3
+#define LUA_TSTRING        4
+#define LUA_TTABLE         5
+#define LUA_TFUNCTION      6
+#define LUA_TUSERDATA      7
+#define LUA_TTHREAD        8
+```
+
+Example:
+
+```c
+int t = lua_type(L, -1);
+if (t == LUA_TSTRING) {
+    printf("Top element is a string\n");
+}
+printf("Type name: %s\n", lua_typename(L, t));
+```
+
+Convenience macros:
+
+```c
+#define lua_isnil(L,n)      (lua_type(L, (n)) == LUA_TNIL)
+#define lua_isboolean(L,n)  (lua_type(L, (n)) == LUA_TBOOLEAN)
+#define lua_isnumber(L,n)   /* checks if convertible to number */
+#define lua_isstring(L,n)   /* checks if convertible to string */
+#define lua_isfunction(L,n) (lua_type(L, (n)) == LUA_TFUNCTION)
+#define lua_istable(L,n)    (lua_type(L, (n)) == LUA_TTABLE)
+```
+
+### Converting to C Types
+
+```c
+LUA_API int          (lua_toboolean)  (lua_State *L, int idx);
+LUA_API lua_Number   (lua_tonumber)   (lua_State *L, int idx);
+LUA_API lua_Integer  (lua_tointeger)  (lua_State *L, int idx);
+LUA_API const char * (lua_tostring)   (lua_State *L, int idx);
+```
+
+These macros are defined in `lua.h`:
+
+```c
+#define lua_tonumber(L,i)   lua_tonumberx(L,(i),NULL)
+#define lua_tointeger(L,i)  lua_tointegerx(L,(i),NULL)
+#define lua_tostring(L,i)   lua_tolstring(L,(i),NULL)
+```
+
+Example:
+
+```c
+lua_pushnumber(L, 42.7);
+lua_pushstring(L, "3.14");
+lua_pushboolean(L, 1);
+/* Stack: 42.7, "3.14", true */
+
+lua_Number num = lua_tonumber(L, 1);      /* num = 42.7 */
+lua_Integer i = lua_tointeger(L, 2);      /* i = 3 (converts string) */
+int b = lua_toboolean(L, 3);              /* b = 1 */
+const char *str = lua_tostring(L, 2);     /* str = "3.14" */
+```
+
+<Warning>
+Pointers returned by `lua_tostring` are only valid while the value is on the stack. Copy the string if you need to keep it.
+</Warning>
+
+### Getting String Length
+
+```c
+LUA_API const char *(lua_tolstring) (lua_State *L, int idx, size_t *len);
+```
+
+```c
+size_t len;
+const char *str = lua_tolstring(L, -1, &len);
+printf("String '%s' has length %zu\n", str, len);
+```
+
+## Stack Manipulation Operations
+
+### Rotating Elements
+
+```c
+LUA_API void (lua_rotate) (lua_State *L, int idx, int n);
+```
+
+Rotates elements between `idx` and the top. If `n > 0`, rotates forward; if `n < 0`, rotates backward.
+
+```c
+lua_pushinteger(L, 1);
+lua_pushinteger(L, 2);
+lua_pushinteger(L, 3);
+/* Stack: 1, 2, 3 */
+
+lua_rotate(L, 1, 1);  /* Rotate 1 position forward */
+/* Stack: 3, 1, 2 */
+```
+
+Common macros built on `lua_rotate`:
+
+```c
+#define lua_insert(L,idx) lua_rotate(L, (idx), 1)
+#define lua_remove(L,idx) (lua_rotate(L, (idx), -1), lua_pop(L, 1))
+```
+
+Example:
+
+```c
+lua_pushinteger(L, 10);
+lua_pushinteger(L, 20);
+lua_pushinteger(L, 30);
+/* Stack: 10, 20, 30 */
+
+lua_insert(L, 1);  /* Insert top element at index 1 */
+/* Stack: 30, 10, 20 */
+
+lua_remove(L, 2);  /* Remove element at index 2 */
+/* Stack: 30, 20 */
+```
+
+### Copying Elements
+
+```c
+LUA_API void (lua_copy) (lua_State *L, int fromidx, int toidx);
+```
+
+Copies the element at `fromidx` to position `toidx` (without moving other elements):
+
+```c
+lua_pushinteger(L, 100);
+lua_pushinteger(L, 200);
+lua_pushinteger(L, 300);
+/* Stack: 100, 200, 300 */
+
+lua_copy(L, 1, 3);  /* Copy index 1 to index 3 */
+/* Stack: 100, 200, 100 */
+```
+
+The `lua_replace` macro combines copy and pop:
+
+```c
+#define lua_replace(L,idx) (lua_copy(L, -1, (idx)), lua_pop(L, 1))
+```
+
+### Absolute Index Conversion
+
+```c
+LUA_API int (lua_absindex) (lua_State *L, int idx);
+```
+
+Converts a negative index to its absolute (positive) equivalent:
+
+```c
+lua_pushinteger(L, 1);
+lua_pushinteger(L, 2);
+lua_pushinteger(L, 3);
+/* Stack has 3 elements */
+
+int abs = lua_absindex(L, -1);  /* abs = 3 */
+int abs2 = lua_absindex(L, -2); /* abs2 = 2 */
+```
+
+## Working with Tables
+
+### Creating Tables
+
+```c
+LUA_API void (lua_createtable) (lua_State *L, int narr, int nrec);
+```
+
+```c
+/* Create table with pre-allocated space */
+lua_createtable(L, 5, 10);  /* 5 array elements, 10 hash elements */
+
+/* Convenience macro for generic tables */
+#define lua_newtable(L) lua_createtable(L, 0, 0)
+lua_newtable(L);
+```
+
+### Setting Table Fields
+
+```c
+LUA_API void (lua_setfield) (lua_State *L, int idx, const char *k);
+LUA_API void (lua_seti) (lua_State *L, int idx, lua_Integer n);
+```
+
+```c
+lua_newtable(L);  /* Create new table */
+
+/* Set table["name"] = "Alice" */
+lua_pushstring(L, "Alice");
+lua_setfield(L, -2, "name");
+
+/* Set table["age"] = 30 */
+lua_pushinteger(L, 30);
+lua_setfield(L, -2, "age");
+
+/* Set table[1] = "first" */
+lua_pushstring(L, "first");
+lua_seti(L, -2, 1);
+
+/* Table is now: {"first", name="Alice", age=30} */
+```
+
+### Getting Table Fields
+
+```c
+LUA_API int (lua_getfield) (lua_State *L, int idx, const char *k);
+LUA_API int (lua_geti) (lua_State *L, int idx, lua_Integer n);
+```
+
+```c
+/* Assuming table is at top of stack */
+lua_getfield(L, -1, "name");  /* Push table["name"] */
+const char *name = lua_tostring(L, -1);
+lua_pop(L, 1);
+
+lua_geti(L, -1, 1);  /* Push table[1] */
+const char *first = lua_tostring(L, -1);
+lua_pop(L, 1);
+```
+
+### Getting/Setting Globals
+
+```c
+LUA_API int  (lua_getglobal) (lua_State *L, const char *name);
+LUA_API void (lua_setglobal) (lua_State *L, const char *name);
+```
+
+```c
+/* Set global variable x = 42 */
+lua_pushinteger(L, 42);
+lua_setglobal(L, "x");
+
+/* Get global variable x */
+lua_getglobal(L, "x");
+printf("x = %lld\n", lua_tointeger(L, -1));
+lua_pop(L, 1);
+```
+
+## Practical Example
+
+Here's a complete example demonstrating stack manipulation:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <stdio.h>
+
+void print_stack(lua_State *L) {
+    int top = lua_gettop(L);
+    printf("Stack (%d elements):\n", top);
+    for (int i = 1; i <= top; i++) {
+        int t = lua_type(L, i);
+        printf("  [%d] %s: ", i, lua_typename(L, t));
+        switch (t) {
+            case LUA_TSTRING:
+                printf("'%s'", lua_tostring(L, i));
+                break;
+            case LUA_TBOOLEAN:
+                printf(lua_toboolean(L, i) ? "true" : "false");
+                break;
+            case LUA_TNUMBER:
+                printf("%g", lua_tonumber(L, i));
+                break;
+            default:
+                printf("%p", lua_topointer(L, i));
+                break;
+        }
+        printf("\n");
+    }
+    printf("\n");
+}
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    /* Push various values */
+    lua_pushinteger(L, 42);
+    lua_pushstring(L, "hello");
+    lua_pushboolean(L, 1);
+    lua_pushnumber(L, 3.14);
+    print_stack(L);
+    
+    /* Pop 2 elements */
+    lua_pop(L, 2);
+    print_stack(L);
+    
+    /* Create a table */
+    lua_newtable(L);
+    lua_pushstring(L, "Alice");
+    lua_setfield(L, -2, "name");
+    lua_pushinteger(L, 30);
+    lua_setfield(L, -2, "age");
+    
+    /* Set as global */
+    lua_setglobal(L, "person");
+    
+    /* Retrieve and print */
+    luaL_dostring(L, "print('Name:', person.name, 'Age:', person.age)");
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Calling Lua" href="/embedding/calling-lua">
+    Learn how to execute Lua functions and handle return values
+  </Card>
+  <Card title="Error Handling" href="/embedding/error-handling">
+    Handle errors safely with protected calls
+  </Card>
+</CardGroup>

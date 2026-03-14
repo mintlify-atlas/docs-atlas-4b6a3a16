@@ -1,0 +1,686 @@
+---
+title: Garbage Collection
+description: Understanding Lua's automatic memory management system
+---
+
+Lua features automatic memory management through garbage collection (GC). Understanding how the GC works helps you write more efficient code and avoid common memory-related issues.
+
+## Overview
+
+Lua's garbage collector automatically reclaims memory used by objects that are no longer accessible. From `lgc.h:17-29`, the GC uses a **tri-color marking scheme**:
+
+<Info>
+  Objects can have one of three colors:
+  
+  - **White**: Not marked; candidates for collection
+  - **Gray**: Marked, but references may not be marked yet
+  - **Black**: Marked, and all references are marked
+  
+  The main invariant: **A black object can never point to a white one** (during marking).
+</Info>
+
+```c
+/* From lgc.h:79-96 */
+#define WHITE0BIT   3  /* object is white (type 0) */
+#define WHITE1BIT   4  /* object is white (type 1) */
+#define BLACKBIT    5  /* object is black */
+#define FINALIZEDBIT 6  /* object has been marked for finalization */
+
+#define iswhite(x)  testbits((x)->marked, WHITEBITS)
+#define isblack(x)  testbit((x)->marked, BLACKBIT)
+#define isgray(x)   (!testbits((x)->marked, WHITEBITS | bitmask(BLACKBIT)))
+```
+
+## GC Modes
+
+Lua 5.5 supports two garbage collection modes:
+
+<Tabs>
+  <Tab title="Incremental Mode">
+    The GC runs in small steps interleaved with program execution, avoiding long pauses.
+    
+    ```lua
+    -- Set incremental mode
+    collectgarbage("incremental")
+    
+    -- Check current mode
+    local mode = collectgarbage("incremental")
+    print(mode)  -- "incremental"
+    
+    -- Configure parameters
+    collectgarbage("param", "pause", 200)      -- 200% pause
+    collectgarbage("param", "stepmul", 200)    -- 200% step multiplier
+    collectgarbage("param", "stepsize", 1024)  -- step size in KB
+    ```
+    
+    <Note>
+      From `lgc.h:188-202`, default incremental parameters are:
+      - Pause: 250% (wait until memory usage grows 250% before starting new cycle)
+      - Step multiplier: 200% (GC does 2x work for each allocation)
+      - Step size: ~13KB per step
+    </Note>
+  </Tab>
+  
+  <Tab title="Generational Mode">
+    Optimizes for objects with different lifetimes by separating young and old objects.
+    
+    ```lua
+    -- Set generational mode
+    collectgarbage("generational")
+    
+    -- Check current mode
+    local mode = collectgarbage("generational")
+    print(mode)  -- "generational"
+    
+    -- Configure parameters
+    collectgarbage("param", "minormul", 20)     -- Minor collection frequency
+    collectgarbage("param", "majorminor", 50)   -- When to shift to minor
+    collectgarbage("param", "minormajor", 70)   -- When to shift to major
+    ```
+    
+    <Info>
+      From `lgc.h:109-160`, generational mode uses object ages:
+      
+      ```c
+      #define G_NEW       0  /* created in current cycle */
+      #define G_SURVIVAL  1  /* created in previous cycle */
+      #define G_OLD0      2  /* marked old by barrier */
+      #define G_OLD1      3  /* first full cycle as old */
+      #define G_OLD       4  /* really old object */
+      #define G_TOUCHED1  5  /* old object touched this cycle */
+      #define G_TOUCHED2  6  /* old object touched in previous cycle */
+      ```
+    </Info>
+  </Tab>
+</Tabs>
+
+## GC States
+
+From `lgc.h:34-43`, the GC goes through several states in a collection cycle:
+
+```c
+#define GCSpropagate    0  /* marking phase */
+#define GCSenteratomic  1  /* entering atomic phase */
+#define GCSatomic       2  /* atomic phase */
+#define GCSswpallgc     3  /* sweeping all objects */
+#define GCSswpfinobj    4  /* sweeping objects with finalizers */
+#define GCSswptobefnz   5  /* sweeping to-be-finalized objects */
+#define GCSswpend       6  /* sweep phase ending */
+#define GCScallfin      7  /* calling finalizers */
+#define GCSpause        8  /* paused between cycles */
+```
+
+## Controlling the GC
+
+<AccordionGroup>
+  <Accordion title="collectgarbage('collect')">
+    Performs a full garbage collection cycle.
+    
+    ```lua
+    print(collectgarbage("count"))  -- memory in use (KB)
+    
+    collectgarbage("collect")  -- full collection
+    
+    print(collectgarbage("count"))  -- should be less
+    ```
+  </Accordion>
+  
+  <Accordion title="collectgarbage('stop')">
+    Stops automatic garbage collection.
+    
+    ```lua
+    collectgarbage("stop")
+    
+    -- Allocate lots of memory
+    local big_tables = {}
+    for i = 1, 1000 do
+      big_tables[i] = {}
+      for j = 1, 1000 do
+        big_tables[i][j] = {data = "x" .. j}
+      end
+    end
+    
+    -- Memory won't be reclaimed automatically
+    big_tables = nil
+    
+    -- Manually trigger collection
+    collectgarbage("collect")
+    
+    -- Restart automatic collection
+    collectgarbage("restart")
+    ```
+    
+    <Warning>
+      Stopping the GC can lead to memory exhaustion. Only use for specific optimizations and always restart it.
+    </Warning>
+  </Accordion>
+  
+  <Accordion title="collectgarbage('step')">
+    Performs a single garbage collection step.
+    
+    ```lua
+    -- Do incremental collection manually
+    collectgarbage("stop")
+    
+    while true do
+      local complete = collectgarbage("step", 100)  -- step size
+      if complete then
+        print("Collection cycle complete")
+        break
+      end
+      -- Do other work...
+    end
+    
+    collectgarbage("restart")
+    ```
+  </Accordion>
+  
+  <Accordion title="collectgarbage('count')">
+    Returns the total memory in use by Lua (in kilobytes).
+    
+    ```lua
+    local kb = collectgarbage("count")
+    print(string.format("Memory: %.2f KB", kb))
+    print(string.format("Memory: %.2f MB", kb / 1024))
+    
+    -- Get exact byte count
+    local kb, bytes = collectgarbage("count")
+    local exact = kb * 1024 + bytes
+    print(string.format("Exact: %d bytes", exact))
+    ```
+  </Accordion>
+  
+  <Accordion title="collectgarbage('isrunning')">
+    Checks if the garbage collector is running.
+    
+    ```lua
+    print(collectgarbage("isrunning"))  -- true
+    
+    collectgarbage("stop")
+    print(collectgarbage("isrunning"))  -- false
+    
+    collectgarbage("restart")
+    print(collectgarbage("isrunning"))  -- true
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Weak Tables
+
+Weak tables allow the GC to collect objects even if they're referenced in the table. From `ltm.h:22`, the `__mode` metamethod controls weakness:
+
+<Tabs>
+  <Tab title="Weak Values">
+    ```lua
+    -- Values can be collected
+    local cache = {}
+    setmetatable(cache, {__mode = "v"})
+    
+    local obj = {data = "large object"}
+    cache.key = obj
+    
+    print(cache.key)  -- table
+    
+    obj = nil  -- remove strong reference
+    collectgarbage()
+    
+    print(cache.key)  -- nil (collected)
+    ```
+  </Tab>
+  
+  <Tab title="Weak Keys">
+    ```lua
+    -- Keys can be collected
+    local registry = {}
+    setmetatable(registry, {__mode = "k"})
+    
+    local key = {id = 1}
+    registry[key] = "associated data"
+    
+    print(registry[key])  -- "associated data"
+    
+    key = nil  -- remove strong reference
+    collectgarbage()
+    
+    -- Entry removed when key collected
+    local count = 0
+    for _ in pairs(registry) do count = count + 1 end
+    print(count)  -- 0
+    ```
+  </Tab>
+  
+  <Tab title="Weak Keys and Values">
+    ```lua
+    -- Both keys and values can be collected
+    local weak_both = {}
+    setmetatable(weak_both, {__mode = "kv"})
+    
+    local key = {id = 1}
+    local value = {data = "temp"}
+    weak_both[key] = value
+    
+    -- Either key or value being collected removes entry
+    key = nil
+    collectgarbage()
+    -- Entry is gone
+    ```
+  </Tab>
+</Tabs>
+
+### Common Use Cases
+
+<AccordionGroup>
+  <Accordion title="Memoization Cache">
+    ```lua
+    local function memoize(f)
+      local cache = {}
+      setmetatable(cache, {__mode = "kv"})  -- weak cache
+      
+      return function(...)
+        local key = table.concat({...}, ",")
+        if cache[key] == nil then
+          cache[key] = f(...)
+        end
+        return cache[key]
+      end
+    end
+    
+    local expensive = memoize(function(n)
+      -- Expensive computation
+      local result = 0
+      for i = 1, n do result = result + i end
+      return result
+    end)
+    
+    print(expensive(1000))  -- computed
+    print(expensive(1000))  -- cached
+    
+    collectgarbage()  -- may clear cache
+    ```
+  </Accordion>
+  
+  <Accordion title="Object Registry">
+    ```lua
+    -- Associate metadata with objects without preventing collection
+    local metadata = {}
+    setmetatable(metadata, {__mode = "k"})
+    
+    local function set_metadata(obj, meta)
+      metadata[obj] = meta
+    end
+    
+    local function get_metadata(obj)
+      return metadata[obj]
+    end
+    
+    local obj = {value = 42}
+    set_metadata(obj, {created = os.time()})
+    
+    print(get_metadata(obj).created)
+    
+    obj = nil
+    collectgarbage()
+    -- Metadata automatically cleaned up
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Finalizers
+
+The `__gc` metamethod is called when an object is about to be collected:
+
+```lua
+local Resource = {}
+Resource.__index = Resource
+
+function Resource.new(name)
+  local r = setmetatable({name = name}, Resource)
+  print("Created:", name)
+  return r
+end
+
+Resource.__gc = function(r)
+  print("Destroying:", r.name)
+end
+
+do
+  local temp = Resource.new("temp_resource")
+  local keep = Resource.new("keep_resource")
+  
+  temp = nil  -- eligible for collection
+  collectgarbage()
+  -- "Destroying: temp_resource"
+end
+
+collectgarbage()
+-- "Destroying: keep_resource" (when scope ends)
+```
+
+### Finalizer Order
+
+From the test suite (`testes/gc.lua:88-100`):
+
+```lua
+local order = {}
+local function finalize(name)
+  return setmetatable({}, {
+    __gc = function()
+      table.insert(order, name)
+    end
+  })
+end
+
+do
+  local a = finalize("A")
+  local b = finalize("B")
+  local c = finalize("C")
+end
+
+collectgarbage()
+print(table.concat(order, ", "))  -- Order may vary
+```
+
+<Warning>
+  Finalizer order is **not guaranteed**. Don't rely on specific destruction order. Objects with finalizers are collected in a separate phase (`GCScallfin`).
+</Warning>
+
+### Resurrection
+
+Finalizers can "resurrect" objects by creating new references:
+
+```lua
+local registry = {}
+
+local Resource = {}
+Resource.__index = Resource
+
+function Resource.new(id)
+  return setmetatable({id = id}, Resource)
+end
+
+Resource.__gc = function(r)
+  print("Finalizer called for:", r.id)
+  -- Resurrect by storing in global table
+  registry[r.id] = r
+end
+
+local obj = Resource.new(123)
+obj = nil
+collectgarbage()
+-- "Finalizer called for: 123"
+
+print(registry[123])  -- table (resurrected!)
+
+-- Finalizer won't be called again
+registry[123] = nil
+collectgarbage()
+-- (no message)
+```
+
+## Performance Tuning
+
+### Incremental GC Parameters
+
+```lua
+-- Slower collection, less frequent pauses
+collectgarbage("param", "pause", 500)     -- wait longer between cycles
+collectgarbage("param", "stepmul", 100)   -- do less work per step
+
+-- Faster collection, more frequent pauses
+collectgarbage("param", "pause", 100)     -- start sooner
+collectgarbage("param", "stepmul", 400)   -- do more work per step
+```
+
+### Generational GC Parameters
+
+```lua
+-- Tune for short-lived objects
+collectgarbage("param", "minormul", 10)   -- more frequent minor collections
+
+-- Tune for long-lived objects
+collectgarbage("param", "minormul", 50)   -- less frequent minor collections
+```
+
+### Memory Monitoring
+
+```lua
+local function print_memory()
+  local kb = collectgarbage("count")
+  print(string.format("Memory: %.2f MB", kb / 1024))
+end
+
+print_memory()  -- baseline
+
+-- Allocate lots of memory
+local data = {}
+for i = 1, 100000 do
+  data[i] = {x = i, y = i * 2, z = i * 3}
+end
+
+print_memory()  -- after allocation
+
+collectgarbage("collect")
+print_memory()  -- after collection
+
+data = nil
+collectgarbage("collect")
+print_memory()  -- after freeing
+```
+
+## Best Practices
+
+<Steps>
+  <Step title="Use weak tables for caches">
+    ```lua
+    -- Good: cache won't prevent collection
+    local cache = setmetatable({}, {__mode = "v"})
+    
+    -- Bad: cache prevents collection
+    local cache = {}  -- strong references
+    ```
+  </Step>
+  
+  <Step title="Be careful with finalizers">
+    ```lua
+    -- Finalizers delay collection
+    -- Only use when necessary (cleanup, resource release)
+    
+    local File = {}
+    File.__gc = function(f)
+      -- Close file handle
+      f.handle:close()
+    end
+    ```
+  </Step>
+  
+  <Step title="Don't stop GC unless necessary">
+    ```lua
+    -- Only stop GC for specific optimizations
+    local function batch_operation()
+      collectgarbage("stop")
+      
+      -- Do batch work...
+      for i = 1, 1000000 do
+        process(i)
+      end
+      
+      collectgarbage("restart")
+      collectgarbage("collect")  -- clean up at once
+    end
+    ```
+  </Step>
+  
+  <Step title="Monitor memory in long-running programs">
+    ```lua
+    local function periodic_check()
+      local kb = collectgarbage("count")
+      if kb > 100 * 1024 then  -- 100 MB threshold
+        print("High memory usage, forcing collection")
+        collectgarbage("collect")
+      end
+    end
+    
+    -- Call periodically in main loop
+    ```
+  </Step>
+</Steps>
+
+## Common Patterns
+
+### Memory Pool
+
+```lua
+local pool = {}
+local pool_size = 100
+
+local function get_object()
+  if #pool > 0 then
+    return table.remove(pool)
+  else
+    return {}  -- create new
+  end
+end
+
+local function return_object(obj)
+  if #pool < pool_size then
+    -- Clear and reuse
+    for k in pairs(obj) do
+      obj[k] = nil
+    end
+    table.insert(pool, obj)
+  end
+  -- Otherwise let GC collect it
+end
+
+-- Usage
+local obj = get_object()
+obj.data = "some data"
+-- ... use obj ...
+return_object(obj)
+```
+
+### Reference Counting (for specific needs)
+
+```lua
+local RefCounted = {}
+RefCounted.__index = RefCounted
+
+function RefCounted.new(data)
+  return setmetatable({
+    data = data,
+    refs = 1
+  }, RefCounted)
+end
+
+function RefCounted:retain()
+  self.refs = self.refs + 1
+  return self
+end
+
+function RefCounted:release()
+  self.refs = self.refs - 1
+  if self.refs == 0 then
+    print("Releasing:", self.data)
+    self.data = nil
+  end
+end
+
+local obj = RefCounted.new("resource")
+local ref1 = obj:retain()
+local ref2 = obj:retain()
+
+ref1:release()
+ref2:release()
+obj:release()  -- "Releasing: resource"
+```
+
+## Debugging Memory Issues
+
+### Finding Memory Leaks
+
+```lua
+local function find_leaks()
+  collectgarbage("collect")
+  local before = collectgarbage("count")
+  
+  -- Run suspected code
+  for i = 1, 1000 do
+    suspect_function()
+  end
+  
+  collectgarbage("collect")
+  local after = collectgarbage("count")
+  
+  local leaked = after - before
+  if leaked > 100 then  -- threshold
+    print(string.format("Leaked %.2f KB", leaked))
+  end
+end
+```
+
+### Tracking Allocations
+
+```lua
+local allocations = {}
+
+local function track_allocation(name, size)
+  allocations[name] = (allocations[name] or 0) + size
+end
+
+local function print_allocations()
+  local total = 0
+  for name, size in pairs(allocations) do
+    print(string.format("%s: %.2f KB", name, size / 1024))
+    total = total + size
+  end
+  print(string.format("Total: %.2f MB", total / 1024 / 1024))
+end
+
+-- Usage
+local before = collectgarbage("count") * 1024
+local data = large_operation()
+local after = collectgarbage("count") * 1024
+track_allocation("large_operation", after - before)
+```
+
+## Platform-Specific Considerations
+
+<Warning>
+  GC behavior can vary across platforms:
+  
+  - **32-bit vs 64-bit**: Memory limits and pointer sizes differ
+  - **Embedded systems**: May need aggressive GC tuning for limited memory
+  - **Real-time systems**: Incremental mode with small steps to avoid pauses
+  
+  Always test GC behavior on your target platform.
+</Warning>
+
+```lua
+-- For embedded/real-time systems
+collectgarbage("incremental")
+collectgarbage("param", "stepsize", 256)   -- small steps
+collectgarbage("param", "stepmul", 500)    -- aggressive collection
+collectgarbage("param", "pause", 100)      -- frequent cycles
+```
+
+## Advanced Topics
+
+### Write Barriers
+
+From `lgc.h:241-252`, write barriers maintain GC invariants:
+
+```c
+#define luaC_barrier(L,p,v) (  \
+  iscollectable(v) ? luaC_objbarrier(L,p,gcvalue(v)) : cast_void(0))
+
+#define luaC_barrierback(L,p,v) (  \
+  iscollectable(v) ? luaC_objbarrierback(L, p, gcvalue(v)) : cast_void(0))
+```
+
+These are automatically handled by the Lua VM but are important for understanding performance characteristics.
+
+## Next Steps
+
+- [Tables](/concepts/tables) - Understanding table memory usage
+- [Metatables](/concepts/metatables) - Finalizers and weak table metamethods
+- [Data Types](/concepts/data-types) - Memory characteristics of different types

@@ -1,0 +1,412 @@
+---
+title: C API Basics
+description: Understand lua_State, creating and managing Lua states, and loading standard libraries
+---
+
+## The lua_State Object
+
+The `lua_State` is the central data structure in the Lua C API. It represents a Lua virtual machine instance and contains:
+
+- The Lua stack for data exchange
+- Global variables and registry
+- Loaded modules and libraries
+- Garbage collector state
+- Error handling state
+
+```c
+typedef struct lua_State lua_State;
+```
+
+Every Lua API function takes a `lua_State*` as its first argument.
+
+<Note>
+A `lua_State` is sometimes called a "Lua thread" because it represents an execution context. Multiple Lua states can coexist independently.
+</Note>
+
+## Creating a Lua State
+
+### Using luaL_newstate()
+
+The simplest way to create a Lua state is with the auxiliary library function:
+
+```c
+LUALIB_API lua_State *(luaL_newstate) (void);
+```
+
+This creates a new Lua state with the default memory allocator:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    
+    if (L == NULL) {
+        fprintf(stderr, "Failed to create Lua state\n");
+        return EXIT_FAILURE;
+    }
+    
+    /* Use the Lua state */
+    printf("Lua state created successfully\n");
+    
+    /* Always close when done */
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+### Using lua_newstate()
+
+For custom memory management, use the low-level `lua_newstate()`:
+
+```c
+LUA_API lua_State *(lua_newstate) (lua_Alloc f, void *ud, unsigned seed);
+```
+
+<ParamField path="f" type="lua_Alloc">
+  Memory allocation function
+</ParamField>
+
+<ParamField path="ud" type="void*">
+  Opaque pointer passed to the allocator
+</ParamField>
+
+<ParamField path="seed" type="unsigned">
+  Random seed for hash functions
+</ParamField>
+
+Example with custom allocator:
+
+```c
+#include <lua.h>
+#include <stdlib.h>
+#include <stdio.h>
+
+/* Custom allocator that tracks memory usage */
+static size_t total_memory = 0;
+
+void *custom_alloc(void *ud, void *ptr, size_t osize, size_t nsize) {
+    (void)ud;  /* Unused */
+    
+    if (nsize == 0) {
+        /* Free memory */
+        total_memory -= osize;
+        free(ptr);
+        return NULL;
+    } else {
+        /* Allocate or reallocate */
+        void *newptr = realloc(ptr, nsize);
+        if (newptr) {
+            total_memory = total_memory - osize + nsize;
+            printf("Memory: %zu bytes\n", total_memory);
+        }
+        return newptr;
+    }
+}
+
+int main(void) {
+    unsigned seed = 12345;
+    lua_State *L = lua_newstate(custom_alloc, NULL, seed);
+    
+    if (L == NULL) {
+        fprintf(stderr, "Failed to create Lua state\n");
+        return EXIT_FAILURE;
+    }
+    
+    /* The state is now using our custom allocator */
+    lua_close(L);
+    printf("Final memory: %zu bytes\n", total_memory);
+    return EXIT_SUCCESS;
+}
+```
+
+<Warning>
+The allocator function must be reentrant and may be called from within Lua's garbage collector.
+</Warning>
+
+## Closing a Lua State
+
+Always close a Lua state when you're done to free all resources:
+
+```c
+LUA_API void (lua_close) (lua_State *L);
+```
+
+This function:
+- Calls finalizers for all objects with `__gc` metamethods
+- Frees all memory associated with the state
+- Invalidates the `lua_State` pointer
+
+```c
+lua_State *L = luaL_newstate();
+if (L != NULL) {
+    /* Use L */
+    lua_close(L);
+    /* L is now invalid - do not use it */
+}
+```
+
+<Note>
+After calling `lua_close()`, the `lua_State` pointer becomes invalid. Any further use results in undefined behavior.
+</Note>
+
+## Loading Standard Libraries
+
+Lua comes with several standard libraries. You can load them selectively or all at once.
+
+### Loading All Libraries
+
+```c
+LUALIB_API void (luaL_openlibs) (lua_State *L);
+```
+
+This opens all standard libraries:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    if (L == NULL) return EXIT_FAILURE;
+    
+    /* Load all standard libraries */
+    luaL_openlibs(L);
+    
+    /* Now Lua has access to print, math, string, etc. */
+    luaL_dostring(L, "print(math.sqrt(16))");  /* Prints: 4.0 */
+    
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+### Standard Library List
+
+The standard libraries include:
+
+<CodeGroup>
+```c Base Library
+LUAMOD_API int (luaopen_base) (lua_State *L);
+/* Provides: print, type, pairs, ipairs, etc. */
+```
+
+```c Package Library
+#define LUA_LOADLIBNAME "package"
+LUAMOD_API int (luaopen_package) (lua_State *L);
+/* Provides: require, module loading */
+```
+
+```c String Library
+#define LUA_STRLIBNAME "string"
+LUAMOD_API int (luaopen_string) (lua_State *L);
+/* Provides: string.find, string.sub, etc. */
+```
+
+```c Table Library
+#define LUA_TABLIBNAME "table"
+LUAMOD_API int (luaopen_table) (lua_State *L);
+/* Provides: table.insert, table.sort, etc. */
+```
+
+```c Math Library
+#define LUA_MATHLIBNAME "math"
+LUAMOD_API int (luaopen_math) (lua_State *L);
+/* Provides: math.sin, math.sqrt, math.pi, etc. */
+```
+
+```c I/O Library
+#define LUA_IOLIBNAME "io"
+LUAMOD_API int (luaopen_io) (lua_State *L);
+/* Provides: io.open, io.read, io.write, etc. */
+```
+
+```c OS Library
+#define LUA_OSLIBNAME "os"
+LUAMOD_API int (luaopen_os) (lua_State *L);
+/* Provides: os.time, os.date, os.execute, etc. */
+```
+
+```c Debug Library
+#define LUA_DBLIBNAME "debug"
+LUAMOD_API int (luaopen_debug) (lua_State *L);
+/* Provides: debug.traceback, debug.getinfo, etc. */
+```
+</CodeGroup>
+
+### Loading Libraries Selectively
+
+You can open individual libraries for security or minimal footprint:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    if (L == NULL) return EXIT_FAILURE;
+    
+    /* Open only base and string libraries */
+    luaopen_base(L);
+    lua_setglobal(L, "_G");
+    
+    luaopen_string(L);
+    lua_setglobal(L, LUA_STRLIBNAME);
+    
+    /* Now only base and string are available */
+    luaL_dostring(L, "print(string.upper('hello'))");  /* Works */
+    
+    /* This would fail because math library is not loaded:
+     * luaL_dostring(L, "print(math.sqrt(16))"); */
+    
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+<Warning>
+For sandboxed environments, avoid loading the `io`, `os`, and `debug` libraries as they provide access to the file system and system commands.
+</Warning>
+
+## The Registry
+
+The Lua registry is a global table accessible only from C. Use it to store references to Lua values:
+
+```c
+#define LUA_REGISTRYINDEX (-(INT_MAX/2 + 1000))
+```
+
+Predefined registry indices:
+
+```c
+#define LUA_RIDX_GLOBALS      2  /* Global environment table */
+#define LUA_RIDX_MAINTHREAD   3  /* Main thread */
+```
+
+Example using the registry:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    /* Store a value in the registry */
+    lua_pushstring(L, "secret data");
+    lua_setfield(L, LUA_REGISTRYINDEX, "myapp.secret");
+    
+    /* Retrieve it later */
+    lua_getfield(L, LUA_REGISTRYINDEX, "myapp.secret");
+    printf("Retrieved: %s\n", lua_tostring(L, -1));
+    lua_pop(L, 1);
+    
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+## Checking the Lua Version
+
+Verify that your application is linked with the correct Lua version:
+
+```c
+LUA_API lua_Number (lua_version) (lua_State *L);
+```
+
+The auxiliary library provides a macro:
+
+```c
+#define luaL_checkversion(L) \
+    luaL_checkversion_(L, LUA_VERSION_NUM, LUAL_NUMSIZES)
+```
+
+Example:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <stdio.h>
+
+int main(void) {
+    lua_State *L = luaL_newstate();
+    if (L == NULL) return EXIT_FAILURE;
+    
+    /* Check version compatibility */
+    luaL_checkversion(L);
+    
+    lua_Number version = lua_version(L);
+    printf("Lua version: %.0f\n", version);
+    /* Prints: Lua version: 505 (for Lua 5.5) */
+    
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+## Complete Example
+
+Here's a complete program demonstrating state creation and library loading:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    lua_State *L;
+    
+    /* Step 1: Create the Lua state */
+    L = luaL_newstate();
+    if (L == NULL) {
+        fprintf(stderr, "Cannot create Lua state: not enough memory\n");
+        return EXIT_FAILURE;
+    }
+    
+    /* Step 2: Verify version compatibility */
+    luaL_checkversion(L);
+    printf("Lua %.0f initialized\n", lua_version(L));
+    
+    /* Step 3: Load standard libraries */
+    luaL_openlibs(L);
+    printf("Standard libraries loaded\n");
+    
+    /* Step 4: Execute some Lua code */
+    const char *script = 
+        "print('Lua is running!')\n"
+        "local x = 10\n"
+        "local y = 20\n"
+        "print('x + y =', x + y)";
+    
+    if (luaL_dostring(L, script) != LUA_OK) {
+        fprintf(stderr, "Error: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);  /* Remove error message */
+    }
+    
+    /* Step 5: Clean up */
+    lua_close(L);
+    printf("Lua state closed\n");
+    
+    return EXIT_SUCCESS;
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Stack Manipulation" href="/embedding/stack-manipulation">
+    Learn how to push and retrieve values from the Lua stack
+  </Card>
+  <Card title="Calling Lua" href="/embedding/calling-lua">
+    Execute Lua functions and scripts from C code
+  </Card>
+</CardGroup>

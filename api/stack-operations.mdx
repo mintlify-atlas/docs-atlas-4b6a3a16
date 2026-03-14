@@ -1,0 +1,382 @@
+---
+title: Stack Operations
+description: Functions for manipulating the Lua stack
+---
+
+Lua uses a virtual stack to exchange values between C and Lua. Understanding stack operations is fundamental to using the Lua C API effectively.
+
+## Stack Indices
+
+Stack indices can be:
+- **Positive**: 1 is the first value pushed, 2 is the second, etc.
+- **Negative**: -1 is the top of the stack, -2 is below the top, etc.
+- **Pseudo-indices**: Special values like `LUA_REGISTRYINDEX` or upvalue indices
+
+## lua_gettop
+
+Returns the index of the top element in the stack.
+
+```c
+int lua_gettop(lua_State *L);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  The index of the top element, which equals the number of elements in the stack. Returns 0 for an empty stack.
+</ResponseField>
+
+### Example
+
+```c
+lua_pushnumber(L, 10);
+lua_pushnumber(L, 20);
+lua_pushnumber(L, 30);
+
+int top = lua_gettop(L);  // Returns 3
+printf("Stack has %d elements\n", top);
+```
+
+---
+
+## lua_settop
+
+Sets the stack top to a specific index, popping or pushing nil values as needed.
+
+```c
+void lua_settop(lua_State *L, int idx);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  The new top index. If greater than current top, pushes nil values. If less, pops values.
+  Can be 0 to empty the stack, or negative to pop elements.
+</ParamField>
+
+<Note>
+If `idx` is 0, all stack elements are removed. The macro `lua_pop(L, n)` is defined as `lua_settop(L, -(n)-1)` for popping n elements.
+</Note>
+
+### Example
+
+```c
+// Push 3 values
+lua_pushnumber(L, 1);
+lua_pushnumber(L, 2);
+lua_pushnumber(L, 3);
+printf("Top: %d\n", lua_gettop(L));  // 3
+
+// Pop 2 values
+lua_settop(L, 1);
+printf("Top: %d\n", lua_gettop(L));  // 1
+
+// Push nils to make stack size 5
+lua_settop(L, 5);
+printf("Top: %d\n", lua_gettop(L));  // 5
+
+// Clear the stack
+lua_settop(L, 0);
+printf("Top: %d\n", lua_gettop(L));  // 0
+
+// Using lua_pop macro
+lua_pushnumber(L, 1);
+lua_pushnumber(L, 2);
+lua_pushnumber(L, 3);
+lua_pop(L, 2);  // Equivalent to lua_settop(L, -3)
+printf("Top: %d\n", lua_gettop(L));  // 1
+```
+
+---
+
+## lua_pushvalue
+
+Pushes a copy of the element at the given index onto the stack.
+
+```c
+void lua_pushvalue(lua_State *L, int idx);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  The index of the element to copy. Can be any valid index including pseudo-indices.
+</ParamField>
+
+### Example
+
+```c
+lua_pushnumber(L, 42);     // Stack: 42
+lua_pushstring(L, "hello"); // Stack: 42 "hello"
+lua_pushvalue(L, 1);       // Stack: 42 "hello" 42
+lua_pushvalue(L, -2);      // Stack: 42 "hello" 42 "hello"
+
+// Duplicate the top of the stack
+lua_pushvalue(L, -1);      // Stack: 42 "hello" 42 "hello" "hello"
+```
+
+---
+
+## lua_rotate
+
+Rotates stack elements between the given index and the top.
+
+```c
+void lua_rotate(lua_State *L, int idx, int n);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  The starting index of the rotation.
+</ParamField>
+
+<ParamField path="n" type="int" required>
+  Number of positions to rotate. Positive values rotate towards the top, negative towards the bottom.
+</ParamField>
+
+<Note>
+The element at `idx` is rotated to position `idx + n` (or `idx + n + top - idx + 1` for negative `n`).
+The macros `lua_insert(L, idx)` and `lua_remove(L, idx)` are implemented using `lua_rotate`.
+</Note>
+
+### Example
+
+```c
+// Stack: 1 2 3 4 5 (top is 5)
+lua_rotate(L, 1, 2);
+// Stack: 4 5 1 2 3 (rotated 2 positions towards top)
+
+// Stack: 1 2 3 4 5
+lua_rotate(L, 2, -1);
+// Stack: 1 5 2 3 4 (rotated 1 position towards bottom from index 2)
+
+// Insert element at index 2
+lua_pushnumber(L, 99);     // Stack: 1 2 3 99
+lua_rotate(L, 2, 1);       // Stack: 1 99 2 3 (inserted 99 at index 2)
+// This is what lua_insert(L, 2) does
+
+// Remove element at index 2
+lua_rotate(L, 2, -1);      // Stack: 1 2 99 3
+lua_pop(L, 1);             // Stack: 1 2 99
+// This is what lua_remove(L, 2) does (combined)
+```
+
+---
+
+## lua_copy
+
+Copies the element at index `fromidx` to the valid index `toidx`, replacing the value at that position.
+
+```c
+void lua_copy(lua_State *L, int fromidx, int toidx);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="fromidx" type="int" required>
+  Index of the element to copy from.
+</ParamField>
+
+<ParamField path="toidx" type="int" required>
+  Index where to copy the element. The value at this position is overwritten.
+</ParamField>
+
+### Example
+
+```c
+lua_pushnumber(L, 10);    // Stack: 10
+lua_pushnumber(L, 20);    // Stack: 10 20
+lua_pushnumber(L, 30);    // Stack: 10 20 30
+
+lua_copy(L, 1, 3);        // Stack: 10 20 10 (copied index 1 to index 3)
+
+printf("Top: %d\n", (int)lua_tonumber(L, -1));  // 10
+```
+
+---
+
+## lua_checkstack
+
+Ensures that the stack has space for at least `n` extra elements.
+
+```c
+int lua_checkstack(lua_State *L, int n);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="n" type="int" required>
+  Number of extra stack slots needed.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  1 if successful, 0 if it cannot grow the stack to that size.
+</ResponseField>
+
+<Warning>
+Lua guarantees only `LUA_MINSTACK` (typically 20) stack slots for C functions. If you need more, call `lua_checkstack` first.
+</Warning>
+
+### Example
+
+```c
+// Need to push 100 values
+if (!lua_checkstack(L, 100)) {
+    return luaL_error(L, "stack overflow");
+}
+
+for (int i = 1; i <= 100; i++) {
+    lua_pushnumber(L, i);
+}
+
+printf("Pushed %d values\n", lua_gettop(L));
+```
+
+---
+
+## lua_xmove
+
+Moves values between different threads of the same state.
+
+```c
+void lua_xmove(lua_State *from, lua_State *to, int n);
+```
+
+<ParamField path="from" type="lua_State*" required>
+  Source thread (values are popped from this stack).
+</ParamField>
+
+<ParamField path="to" type="lua_State*" required>
+  Destination thread (values are pushed to this stack).
+</ParamField>
+
+<ParamField path="n" type="int" required>
+  Number of values to move from top of `from` to top of `to`.
+</ParamField>
+
+<Warning>
+Both states must belong to the same global state. The destination stack must have enough space for the values.
+</Warning>
+
+### Example
+
+```c
+lua_State *L = luaL_newstate();
+lua_State *co = lua_newthread(L);  // Create coroutine
+
+// Push values onto main thread
+lua_pushnumber(L, 10);
+lua_pushnumber(L, 20);
+lua_pushnumber(L, 30);
+
+printf("Main stack: %d\n", lua_gettop(L));  // 4 (thread + 3 numbers)
+printf("Coro stack: %d\n", lua_gettop(co)); // 0
+
+// Move 2 values from main to coroutine
+lua_xmove(L, co, 2);
+
+printf("Main stack: %d\n", lua_gettop(L));  // 2 (thread + 1 number)
+printf("Coro stack: %d\n", lua_gettop(co)); // 2
+
+printf("Value in coro: %.0f\n", lua_tonumber(co, -1));  // 30
+
+lua_close(L);
+```
+
+---
+
+## lua_absindex
+
+Converts an acceptable index to an absolute index (not pseudo-index).
+
+```c
+int lua_absindex(lua_State *L, int idx);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  The index to convert. Can be positive, negative, or a pseudo-index.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  The equivalent absolute (positive) index. Pseudo-indices are returned unchanged.
+</ResponseField>
+
+<Note>
+This is useful when you need to store an index that remains valid even if the stack size changes.
+</Note>
+
+### Example
+
+```c
+lua_pushnumber(L, 10);     // Stack: 10 (index 1, -1)
+lua_pushnumber(L, 20);     // Stack: 10 20 (indices 1,2 or -2,-1)
+lua_pushnumber(L, 30);     // Stack: 10 20 30 (indices 1,2,3 or -3,-2,-1)
+
+int abs_idx = lua_absindex(L, -2);  // Returns 2
+printf("Absolute index of -2: %d\n", abs_idx);
+
+// Now push more values
+lua_pushnumber(L, 40);     // Stack: 10 20 30 40
+
+// -2 now refers to a different element (30)
+// but abs_idx still refers to 20
+printf("Value at -2: %.0f\n", lua_tonumber(L, -2));     // 30
+printf("Value at %d: %.0f\n", abs_idx, lua_tonumber(L, abs_idx)); // 20
+
+// Pseudo-indices unchanged
+int reg = lua_absindex(L, LUA_REGISTRYINDEX);
+printf("Registry index: %d\n", reg);  // LUA_REGISTRYINDEX
+```
+
+## Stack Manipulation Best Practices
+
+### Always Balance the Stack
+
+```c
+int my_function(lua_State *L) {
+    int initial = lua_gettop(L);
+    
+    // Do work...
+    lua_pushstring(L, "result");
+    
+    // Verify stack is balanced
+    int final = lua_gettop(L);
+    assert(final == initial + 1);  // We added 1 return value
+    
+    return 1;  // Number of return values
+}
+```
+
+### Check Stack Space for Large Operations
+
+```c
+int process_array(lua_State *L, int size) {
+    // Need space for size elements
+    if (!lua_checkstack(L, size)) {
+        return luaL_error(L, "array too large");
+    }
+    
+    for (int i = 0; i < size; i++) {
+        lua_pushnumber(L, i);
+    }
+    
+    return size;
+}
+```

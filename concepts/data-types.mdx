@@ -1,0 +1,605 @@
+---
+title: Data Types
+description: Comprehensive guide to Lua's eight basic data types and type system
+---
+
+Lua is a dynamically typed language with eight basic types. Understanding these types is essential for effective Lua programming.
+
+## Type System Overview
+
+Lua has **8 basic types** defined in `lua.h:64-72`:
+
+```c
+#define LUA_TNIL            0
+#define LUA_TBOOLEAN        1
+#define LUA_TLIGHTUSERDATA  2
+#define LUA_TNUMBER         3
+#define LUA_TSTRING         4
+#define LUA_TTABLE          5
+#define LUA_TFUNCTION       6
+#define LUA_TUSERDATA       7
+#define LUA_TTHREAD         8
+```
+
+You can check the type of any value using the `type()` function:
+
+```lua
+print(type(nil))           -- "nil"
+print(type(true))          -- "boolean"
+print(type(42))            -- "number"
+print(type("hello"))       -- "string"
+print(type({}))            -- "table"
+print(type(print))         -- "function"
+print(type(coroutine.create(function() end)))  -- "thread"
+```
+
+## Nil
+
+`nil` represents the absence of a value. It is the only value of type nil.
+
+```lua
+local x
+print(x)  -- nil (uninitialized variables are nil)
+
+-- Assigning nil removes a variable
+local t = {a = 1, b = 2}
+t.a = nil
+print(t.a)  -- nil
+
+-- Only nil and false are falsy
+if nil then
+  print("never executes")
+end
+```
+
+<Note>
+  In Lua's implementation (`lobject.h:183-193`), there are actually variant nil types internally:
+  - `LUA_VNIL` - Standard nil
+  - `LUA_VEMPTY` - Empty slot in tables
+  - `LUA_VABSTKEY` - Absent key in table lookup
+  
+  These are implementation details; from Lua code, they all appear as `nil`.
+</Note>
+
+## Boolean
+
+Boolean type has two values: `true` and `false`.
+
+```lua
+local t = true
+local f = false
+
+-- Only false and nil are falsy
+assert(not false)
+assert(not nil)
+
+-- Everything else is truthy (including 0!)
+assert(0)
+assert("")
+assert({})
+```
+
+<Info>
+  Internally (`lobject.h:250-251`), booleans are stored with variant tags:
+  - `LUA_VFALSE` (makevariant(LUA_TBOOLEAN, 0))
+  - `LUA_VTRUE` (makevariant(LUA_TBOOLEAN, 1))
+</Info>
+
+<Warning>
+  Unlike many languages, **zero and empty strings are truthy** in Lua:
+  
+  ```lua
+  local count = 0
+  if count then
+    print("This executes!") -- 0 is truthy
+  end
+  
+  -- To check for zero explicitly:
+  if count == 0 then
+    print("Count is zero")
+  end
+  ```
+</Warning>
+
+## Numbers
+
+Lua 5.5 uses two internal number representations:
+
+<Tabs>
+  <Tab title="Integers">
+    ```lua
+    -- Integer literals
+    local x = 42
+    local hex = 0xFF
+    local bin = 0b1010
+    
+    -- Check if a number is an integer
+    print(math.type(42))        -- "integer"
+    print(math.type(42.0))      -- "integer" (no fractional part)
+    print(math.type(42.5))      -- "float"
+    
+    -- Integer range
+    print(math.maxinteger)      -- 9223372036854775807 (on 64-bit)
+    print(math.mininteger)      -- -9223372036854775808
+    ```
+  </Tab>
+  
+  <Tab title="Floats">
+    ```lua
+    -- Float literals
+    local pi = 3.14159
+    local sci = 1.5e10
+    local hex_float = 0x1.5p3  -- hexadecimal float
+    
+    -- Special values
+    local inf = math.huge
+    local neg_inf = -math.huge
+    local nan = 0/0
+    
+    -- Float precision
+    print(math.type(3.0))       -- "integer" (exact)
+    print(math.type(3.1))       -- "float"
+    ```
+  </Tab>
+</Tabs>
+
+### Number Subtypes
+
+From `lobject.h:336-337`, numbers have two variant tags:
+
+```c
+#define LUA_VNUMINT  makevariant(LUA_TNUMBER, 0)  /* integer numbers */
+#define LUA_VNUMFLT  makevariant(LUA_TNUMBER, 1)  /* float numbers */
+```
+
+### Automatic Coercion
+
+Lua automatically converts between integers and floats:
+
+```lua
+local i = 10        -- integer
+local f = 3.5       -- float
+
+print(i + f)        -- 13.5 (float)
+print(i // 2)       -- 5 (integer division gives integer)
+print(i / 2)        -- 5.0 (float division gives float)
+
+-- Floor division keeps integer when possible
+print(math.type(10 // 3))   -- "integer"
+print(10 // 3)              -- 3
+```
+
+### Numeric Conversions
+
+```lua
+-- String to number
+local n = tonumber("123")
+print(n, type(n))  -- 123  number
+
+-- Number to string
+local s = tostring(123)
+print(s, type(s))  -- "123"  string
+
+-- Automatic coercion in arithmetic
+print("10" + 5)    -- 15
+print("3.5" * 2)   -- 7.0
+
+-- Fails when string is not numeric
+-- print("hello" + 5)  -- error
+```
+
+## Strings
+
+Strings are immutable sequences of bytes. Lua makes no assumptions about string encoding (can hold UTF-8, binary data, etc.).
+
+### String Literals
+
+<Tabs>
+  <Tab title="Single/Double Quotes">
+    ```lua
+    local s1 = 'single quotes'
+    local s2 = "double quotes"
+    
+    -- Escape sequences
+    local s3 = "line 1\nline 2"
+    local s4 = "tab\there"
+    local s5 = "quote: \"hello\""
+    local s6 = 'can use "double" quotes inside single'
+    ```
+  </Tab>
+  
+  <Tab title="Long Strings">
+    ```lua
+    -- Long string literals (no escape processing)
+    local long = [[
+      This is a long string.
+      It can span multiple lines.
+      No need to escape "quotes".
+    ]]
+    
+    -- With balanced brackets
+    local s = [=[
+      Can contain [[ nested ]] brackets
+    ]=]
+    
+    local s2 = [===[
+      Can nest [[ and [=[ too
+    ]===]
+    ```
+  </Tab>
+  
+  <Tab title="Escape Sequences">
+    ```lua
+    local escapes = {
+      "\a",   -- bell
+      "\b",   -- backspace
+      "\f",   -- form feed
+      "\n",   -- newline
+      "\r",   -- carriage return
+      "\t",   -- tab
+      "\v",   -- vertical tab
+      "\\",   -- backslash
+      "\"",   -- quote
+      "\'",   -- apostrophe
+    }
+    
+    -- Numeric escapes
+    local c1 = "\65"      -- decimal (character 'A')
+    local c2 = "\x41"     -- hexadecimal (character 'A')
+    local c3 = "\u{1F600}" -- Unicode code point (😀)
+    ```
+  </Tab>
+</Tabs>
+
+### String Internals
+
+From `lobject.h:372-374`, Lua optimizes strings with two variants:
+
+```c
+#define LUA_VSHRSTR  makevariant(LUA_TSTRING, 0)  /* short strings */
+#define LUA_VLNGSTR  makevariant(LUA_TSTRING, 1)  /* long strings */
+```
+
+**Short strings** (typically ≤40 bytes) are interned - identical short strings share the same memory:
+
+```lua
+local s1 = "hello"
+local s2 = "hello"
+-- s1 and s2 point to the same string in memory
+```
+
+### String Operations
+
+```lua
+-- Concatenation
+local s = "Hello" .. " " .. "World"
+
+-- Length operator
+print(#"Hello")  -- 5
+
+-- Comparison
+assert("abc" < "abd")
+assert("10" < "9")  -- lexicographic comparison
+
+-- String library
+print(string.upper("hello"))      -- "HELLO"
+print(string.lower("HELLO"))      -- "hello"
+print(string.sub("Hello", 2, 4))  -- "ell"
+print(string.rep("ab", 3))        -- "ababab"
+
+-- Pattern matching
+local name = "John Doe"
+local first, last = string.match(name, "(%w+) (%w+)")
+print(first, last)  -- John  Doe
+```
+
+## Tables
+
+Tables are Lua's only data structuring mechanism. See the dedicated [Tables](/concepts/tables) guide for comprehensive coverage.
+
+```lua
+-- Array-like
+local arr = {10, 20, 30}
+
+-- Dictionary-like
+local dict = {name = "Alice", age = 30}
+
+-- Mixed
+local mixed = {
+  10, 20, 30,               -- indexed [1], [2], [3]
+  x = "value",              -- keyed
+  ["special key"] = true,   -- arbitrary key
+}
+```
+
+## Functions
+
+Functions are first-class values in Lua. They can be stored in variables, passed as arguments, and returned from other functions.
+
+<Tabs>
+  <Tab title="Function Types">
+    ```lua
+    -- Lua function
+    function add(a, b)
+      return a + b
+    end
+    
+    -- Anonymous function
+    local multiply = function(a, b)
+      return a * b
+    end
+    
+    -- Function as value
+    local ops = {
+      add = add,
+      multiply = multiply
+    }
+    
+    print(ops.add(2, 3))  -- 5
+    ```
+  </Tab>
+  
+  <Tab title="Closures">
+    ```lua
+    -- Functions can capture upvalues
+    function counter()
+      local count = 0
+      return function()
+        count = count + 1
+        return count
+      end
+    end
+    
+    local c1 = counter()
+    print(c1())  -- 1
+    print(c1())  -- 2
+    
+    local c2 = counter()
+    print(c2())  -- 1 (separate closure)
+    ```
+  </Tab>
+  
+  <Tab title="C Functions">
+    ```lua
+    -- Built-in functions are implemented in C
+    print(type(print))     -- "function"
+    print(type(math.sin))  -- "function"
+    
+    -- Both Lua and C functions have type "function"
+    -- but internally they're different (LUA_VLCL vs LUA_VLCF)
+    ```
+  </Tab>
+</Tabs>
+
+### Function Variants
+
+From `lobject.h:640-642`, Lua distinguishes:
+
+```c
+#define LUA_VLCL  makevariant(LUA_TFUNCTION, 0)  /* Lua closure */
+#define LUA_VLCF  makevariant(LUA_TFUNCTION, 1)  /* light C function */
+#define LUA_VCCL  makevariant(LUA_TFUNCTION, 2)  /* C closure */
+```
+
+## Userdata
+
+Userdata allows arbitrary C data to be stored in Lua variables. There are two kinds:
+
+<Tabs>
+  <Tab title="Full Userdata">
+    ```lua
+    -- Created from C code, managed by Lua's GC
+    -- Example: file handles
+    local f = io.open("file.txt", "r")
+    print(type(f))  -- "userdata"
+    f:close()
+    ```
+  </Tab>
+  
+  <Tab title="Light Userdata">
+    ```lua
+    -- Raw C pointer, not managed by GC
+    -- Used for C-side data that shouldn't be collected
+    -- Cannot be created from pure Lua
+    ```
+  </Tab>
+</Tabs>
+
+## Threads
+
+Threads represent independent threads of execution (coroutines). See the dedicated [Coroutines](/concepts/coroutines) guide.
+
+```lua
+local co = coroutine.create(function()
+  print("Hello from coroutine")
+  coroutine.yield()
+  print("Resumed!")
+end)
+
+print(type(co))  -- "thread"
+coroutine.resume(co)  -- "Hello from coroutine"
+coroutine.resume(co)  -- "Resumed!"
+```
+
+## Type Checking and Conversion
+
+### Runtime Type Checking
+
+```lua
+local function process(value)
+  local t = type(value)
+  
+  if t == "number" then
+    return value * 2
+  elseif t == "string" then
+    return value:upper()
+  elseif t == "table" then
+    return #value
+  else
+    error("unsupported type: " .. t)
+  end
+end
+
+print(process(10))      -- 20
+print(process("hello")) -- "HELLO"
+print(process({1,2,3})) -- 3
+```
+
+### Type Assertions
+
+```lua
+local function add(a, b)
+  assert(type(a) == "number", "a must be a number")
+  assert(type(b) == "number", "b must be a number")
+  return a + b
+end
+
+print(add(5, 3))     -- 8
+-- add("5", 3)       -- error: a must be a number
+```
+
+### Math Type Checking
+
+```lua
+-- Distinguish integers from floats
+print(math.type(42))      -- "integer"
+print(math.type(42.0))    -- "integer"
+print(math.type(42.5))    -- "float"
+print(math.type("hello")) -- nil (not a number)
+```
+
+## Type Coercion
+
+Lua performs automatic type coercion in specific contexts:
+
+<AccordionGroup>
+  <Accordion title="Arithmetic Operations">
+    ```lua
+    -- String to number coercion
+    print("10" + 5)      -- 15
+    print("3.5" * 2)     -- 7.0
+    print("10" - "3")    -- 7
+    
+    -- Fails with non-numeric strings
+    -- print("hello" + 5)  -- error
+    
+    -- Concatenation coerces numbers to strings
+    print("value: " .. 42)  -- "value: 42"
+    ```
+  </Accordion>
+  
+  <Accordion title="Comparison Operations">
+    ```lua
+    -- Numbers and strings can be compared
+    assert(10 < 20)
+    assert("abc" < "def")
+    
+    -- But not mixed types
+    -- assert(10 < "20")  -- error: attempt to compare number with string
+    
+    -- Equality never coerces
+    assert(10 ~= "10")   -- different types
+    ```
+  </Accordion>
+  
+  <Accordion title="String Concatenation">
+    ```lua
+    -- Numbers automatically convert to strings
+    local s = "Count: " .. 42
+    print(s)  -- "Count: 42"
+    
+    -- But other types don't
+    -- local s = "Table: " .. {}  -- error
+    
+    -- Use tostring explicitly
+    local s = "Table: " .. tostring({})
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Value vs Reference Semantics
+
+Understanding how Lua handles different types is crucial:
+
+<Tabs>
+  <Tab title="Value Types">
+    ```lua
+    -- nil, boolean, number: value types (copied)
+    local a = 10
+    local b = a
+    b = 20
+    print(a, b)  -- 10  20 (a unchanged)
+    
+    -- Strings act like values (due to interning)
+    local s1 = "hello"
+    local s2 = s1
+    s2 = "world"
+    print(s1, s2)  -- hello  world
+    ```
+  </Tab>
+  
+  <Tab title="Reference Types">
+    ```lua
+    -- table, function, thread, userdata: reference types
+    local t1 = {x = 10}
+    local t2 = t1
+    t2.x = 20
+    print(t1.x)  -- 20 (t1 modified!)
+    
+    -- Functions are references
+    local function modify(tbl)
+      tbl.value = 100
+    end
+    
+    local data = {value = 1}
+    modify(data)
+    print(data.value)  -- 100
+    ```
+  </Tab>
+</Tabs>
+
+## Best Practices
+
+<Steps>
+  <Step title="Always check types when needed">
+    ```lua
+    local function safeDivide(a, b)
+      assert(type(a) == "number" and type(b) == "number",
+             "arguments must be numbers")
+      assert(b ~= 0, "division by zero")
+      return a / b
+    end
+    ```
+  </Step>
+  
+  <Step title="Be aware of truthiness rules">
+    ```lua
+    -- Bad: checking for non-zero
+    if count then  -- 0 is truthy!
+      process()
+    end
+    
+    -- Good: explicit check
+    if count > 0 then
+      process()
+    end
+    ```
+  </Step>
+  
+  <Step title="Use math.type for number subtypes">
+    ```lua
+    local function processInt(n)
+      if math.type(n) ~= "integer" then
+        error("expected integer")
+      end
+      -- process n
+    end
+    ```
+  </Step>
+</Steps>
+
+## Next Steps
+
+- [Tables](/concepts/tables) - Learn about Lua's powerful data structure
+- [Metatables](/concepts/metatables) - Customize type behavior
+- [Garbage Collection](/concepts/garbage-collection) - Understand memory management

@@ -1,0 +1,447 @@
+---
+title: OS Library
+description: Operating system facilities
+---
+
+The OS library provides operating system facilities including date/time, environment variables, and file operations. All functions are in the `os` module.
+
+## Time and Date
+
+### os.time([table])
+
+Returns the current time when called without arguments, or a time representing the date and time specified by the given table.
+
+**Table fields:**
+- `year`: full year
+- `month`: 1-12
+- `day`: 1-31
+- `hour`: 0-23 (optional, default: 12)
+- `min`: 0-59 (optional, default: 0)
+- `sec`: 0-61 (optional, default: 0)
+- `isdst`: daylight saving flag (optional)
+
+**Returns:** time value (number)
+
+```lua
+-- Current time
+local now = os.time()
+print(now)  -- e.g., 1699564800
+
+-- Specific date/time
+local t = os.time({year=2024, month=1, day=1, hour=0, min=0, sec=0})
+print(t)  -- 1704067200
+
+-- Minimal date specification
+local t = os.time({year=2024, month=6, day=15})
+print(t)  -- defaults to 12:00:00
+```
+
+### os.date([format [, time]])
+
+Returns a string or a table containing date and time, formatted according to the given string `format`.
+
+**Special formats:**
+- `"*t"`: returns a table with date/time fields
+- `"!*t"`: returns a table in UTC
+- Starting with `!`: interprets time as UTC
+
+**Format specifiers** (similar to C's `strftime`):
+- `%a` - abbreviated weekday name
+- `%A` - full weekday name
+- `%b` - abbreviated month name
+- `%B` - full month name
+- `%c` - date and time representation
+- `%d` - day of month (01-31)
+- `%H` - hour 24-hour format (00-23)
+- `%I` - hour 12-hour format (01-12)
+- `%M` - minute (00-59)
+- `%m` - month (01-12)
+- `%p` - AM/PM
+- `%S` - second (00-61)
+- `%w` - weekday (0-6, Sunday is 0)
+- `%x` - date representation
+- `%X` - time representation
+- `%Y` - year with century
+- `%y` - year without century (00-99)
+- `%%` - literal %
+
+```lua
+-- Format as string
+print(os.date("%Y-%m-%d"))           -- "2024-03-14"
+print(os.date("%H:%M:%S"))           -- "15:30:45"
+print(os.date("%A, %B %d, %Y"))     -- "Thursday, March 14, 2024"
+
+-- Get table
+local t = os.date("*t")
+print(t.year, t.month, t.day)      -- 2024  3  14
+print(t.hour, t.min, t.sec)        -- 15  30  45
+print(t.wday)   -- 5 (Thursday, 1=Sunday)
+print(t.yday)   -- 74 (day of year)
+print(t.isdst)  -- true/false (daylight saving)
+
+-- UTC time
+local utc = os.date("!*t")
+print(os.date("!%Y-%m-%d %H:%M:%S"))  -- UTC formatted
+
+-- Specific time
+local t = os.time({year=2000, month=1, day=1})
+print(os.date("%Y-%m-%d", t))  -- "2000-01-01"
+```
+
+### os.difftime(t2, t1)
+
+Returns the difference, in seconds, from time `t1` to time `t2`.
+
+**Parameters:**
+- `t2`: end time
+- `t1`: start time
+
+**Returns:** number of seconds (float)
+
+```lua
+local start = os.time()
+-- ... do some work ...
+local finish = os.time()
+local elapsed = os.difftime(finish, start)
+print(string.format("Elapsed: %.2f seconds", elapsed))
+
+-- Time between dates
+local d1 = os.time({year=2024, month=1, day=1})
+local d2 = os.time({year=2024, month=12, day=31})
+local days = os.difftime(d2, d1) / (24 * 60 * 60)
+print(string.format("%.0f days", days))  -- 365
+```
+
+### os.clock()
+
+Returns an approximation of the CPU time used by the program, in seconds.
+
+**Returns:** CPU time (float)
+
+```lua
+local start = os.clock()
+for i = 1, 1000000 do
+    -- busy work
+end
+local finish = os.clock()
+print(string.format("CPU time: %.3f seconds", finish - start))
+```
+
+<Note>
+`os.clock()` measures CPU time, not wall-clock time. Use `os.time()` or `os.difftime()` for wall-clock measurements.
+</Note>
+
+## Environment
+
+### os.getenv(varname)
+
+Returns the value of the environment variable `varname`, or nil if the variable is not defined.
+
+```lua
+local home = os.getenv("HOME")
+print(home)  -- e.g., "/home/user"
+
+local path = os.getenv("PATH")
+print(path)
+
+local missing = os.getenv("NONEXISTENT")
+print(missing)  -- nil
+```
+
+### os.setlocale(locale [, category])
+
+Sets the current locale of the program. Returns the name of the new locale, or nil on failure.
+
+**Categories:**
+- `"all"`: all categories (default)
+- `"collate"`: string collation
+- `"ctype"`: character classification
+- `"monetary"`: monetary formatting
+- `"numeric"`: numeric formatting  
+- `"time"`: time/date formatting
+
+```lua
+-- Set locale
+local loc = os.setlocale("en_US.UTF-8")
+print(loc)  -- "en_US.UTF-8"
+
+-- Get current locale
+local current = os.setlocale(nil)
+print(current)
+
+-- Set specific category
+os.setlocale("C", "numeric")  -- C locale for numbers
+```
+
+<Warning>
+Locale names are system-dependent. The "C" locale is guaranteed to be available on all systems.
+</Warning>
+
+## File Operations
+
+### os.remove(filename)
+
+Deletes the file or empty directory with the given name.
+
+**Returns:** true on success, or (fail, error message, error code)
+
+```lua
+-- Remove file
+local ok, err = os.remove("temp.txt")
+if ok then
+    print("File deleted")
+else
+    print("Error:", err)
+end
+
+-- Remove empty directory
+os.remove("empty_dir")
+```
+
+### os.rename(oldname, newname)
+
+Renames file or directory from `oldname` to `newname`.
+
+**Returns:** true on success, or (fail, error message, error code)
+
+```lua
+-- Rename file
+local ok, err = os.rename("old.txt", "new.txt")
+if ok then
+    print("File renamed")
+else
+    print("Error:", err)
+end
+
+-- Move file (if on same filesystem)
+os.rename("file.txt", "subdir/file.txt")
+```
+
+### os.tmpname()
+
+Returns a string with a file name that can be used for a temporary file. The file must be explicitly removed when no longer needed.
+
+**Returns:** temporary filename
+
+```lua
+local tmpfile = os.tmpname()
+print(tmpfile)  -- e.g., "/tmp/lua_XXXXXX"
+
+-- Use temporary file
+local f = io.open(tmpfile, "w")
+f:write("temporary data")
+f:close()
+
+-- Clean up
+os.remove(tmpfile)
+```
+
+<Warning>
+On some systems, `os.tmpname()` may return a name in `/tmp`. On Windows, it may return a name in the current directory. Always remove temporary files when done.
+</Warning>
+
+## Process Control
+
+### os.execute([command])
+
+Passes `command` to be executed by the operating system shell.
+
+**When called with a command:**
+**Returns:** true if successful, or (fail, "exit", exit status) or (fail, "signal", signal number)
+
+**When called without arguments:**
+**Returns:** boolean indicating if a shell is available
+
+```lua
+-- Execute command
+local ok, how, code = os.execute("ls -l")
+if ok then
+    print("Command succeeded")
+else
+    print("Command failed:", how, code)
+end
+
+-- Check for shell
+if os.execute() then
+    print("Shell available")
+end
+
+-- Redirect output
+os.execute("echo Hello > output.txt")
+
+-- Chain commands
+os.execute("mkdir -p temp && cd temp && touch file.txt")
+```
+
+<Warning>
+`os.execute()` can be a security risk if the command includes untrusted user input. Always validate and sanitize inputs.
+</Warning>
+
+### os.exit([code [, close]])
+
+Terminates the host program.
+
+**Parameters:**
+- `code` (optional): exit status (true for success, false for failure, or number)
+- `close` (optional): if true, closes the Lua state before exiting
+
+```lua
+-- Exit with success
+os.exit()
+os.exit(true)
+os.exit(0)
+
+-- Exit with failure
+os.exit(false)
+os.exit(1)
+
+-- Close Lua state before exit
+os.exit(0, true)
+```
+
+## Common Patterns
+
+<AccordionGroup>
+  <Accordion title="Timestamp functions">
+    ```lua
+    -- ISO 8601 timestamp
+    local function iso_timestamp()
+        return os.date("%Y-%m-%dT%H:%M:%S")
+    end
+    
+    -- Unix timestamp to readable date
+    local function format_timestamp(ts)
+        return os.date("%Y-%m-%d %H:%M:%S", ts)
+    end
+    
+    print(iso_timestamp())  -- "2024-03-14T15:30:45"
+    print(format_timestamp(1699564800))
+    ```
+  </Accordion>
+  
+  <Accordion title="Measure execution time">
+    ```lua
+    local function benchmark(fn)
+        local start = os.clock()
+        fn()
+        local finish = os.clock()
+        return finish - start
+    end
+    
+    local time = benchmark(function()
+        for i = 1, 1000000 do end
+    end)
+    print(string.format("Took %.3f seconds", time))
+    ```
+  </Accordion>
+  
+  <Accordion title="Sleep function">
+    ```lua
+    -- Sleep for n seconds (Unix/Linux)
+    local function sleep(n)
+        os.execute("sleep " .. tonumber(n))
+    end
+    
+    -- Cross-platform sleep
+    local function sleep_cross(n)
+        local start = os.clock()
+        while os.clock() - start < n do end
+    end
+    
+    sleep(2)  -- sleep 2 seconds
+    ```
+    
+    <Note>
+    The busy-wait version (`sleep_cross`) wastes CPU cycles. Use the OS-specific command when possible.
+    </Note>
+  </Accordion>
+  
+  <Accordion title="Create unique filename">
+    ```lua
+    local function unique_filename(prefix, ext)
+        prefix = prefix or "file"
+        ext = ext or "txt"
+        local timestamp = os.time()
+        return string.format("%s_%d.%s", prefix, timestamp, ext)
+    end
+    
+    print(unique_filename("log", "txt"))  -- "log_1699564800.txt"
+    ```
+  </Accordion>
+  
+  <Accordion title="Check if file exists">
+    ```lua
+    local function file_exists(name)
+        local f = io.open(name, "r")
+        if f then
+            f:close()
+            return true
+        end
+        return false
+    end
+    
+    if file_exists("config.txt") then
+        print("Config file found")
+    end
+    ```
+  </Accordion>
+  
+  <Accordion title="Safe command execution">
+    ```lua
+    local function safe_execute(cmd)
+        local ok, how, code = os.execute(cmd)
+        if not ok then
+            return nil, string.format("%s: %d", how, code)
+        end
+        return true
+    end
+    
+    local ok, err = safe_execute("ls /tmp")
+    if not ok then
+        print("Error:", err)
+    end
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Platform Differences
+
+<Note>
+Some OS library functions behave differently on different platforms:
+
+**Windows vs Unix:**
+- `os.tmpname()` creates files in different locations
+- `os.execute()` uses `cmd.exe` vs `/bin/sh`
+- Path separators differ (`\` vs `/`)
+- Environment variable names may differ
+
+**Best practices:**
+- Test on target platforms
+- Use forward slashes `/` in paths when possible (works on both)
+- Handle both `\r\n` and `\n` line endings
+</Note>
+
+## Security Considerations
+
+<Warning>
+**Command injection risks:**
+
+```lua
+-- UNSAFE - user input in command
+local filename = get_user_input()
+os.execute("cat " .. filename)  -- DANGEROUS!
+
+-- SAFER - validate input
+local function safe_cat(filename)
+    -- Only allow alphanumeric and specific chars
+    if not filename:match("^[%w%.%-_/]+$") then
+        return nil, "invalid filename"
+    end
+    return os.execute("cat " .. filename)
+end
+```
+</Warning>
+
+## Reference
+
+Source: `loslib.c` (lines 409-422)

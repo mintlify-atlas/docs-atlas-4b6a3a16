@@ -1,0 +1,663 @@
+---
+title: Metatables
+description: Customize object behavior with metatables and metamethods
+---
+
+Metatables are Lua's mechanism for changing the behavior of tables and other values. They enable operator overloading, default values, property access control, and much more.
+
+## What are Metatables?
+
+A metatable is a regular table that defines how another table (or userdata) should behave in certain situations. When Lua performs an operation on a table, it may check the table's metatable for special functions called **metamethods**.
+
+```lua
+local t = {}
+local mt = {
+  __index = function(table, key)
+    return "default value"
+  end
+}
+
+setmetatable(t, mt)
+
+print(t.foo)  -- "default value" (calls __index metamethod)
+print(t.bar)  -- "default value"
+
+t.foo = "actual value"
+print(t.foo)  -- "actual value" (found in table)
+```
+
+## Setting and Getting Metatables
+
+```lua
+-- Create a table and metatable
+local t = {}
+local mt = {}
+
+-- Set metatable
+setmetatable(t, mt)
+
+-- Get metatable
+local retrieved_mt = getmetatable(t)
+assert(retrieved_mt == mt)
+
+-- Remove metatable
+setmetatable(t, nil)
+assert(getmetatable(t) == nil)
+```
+
+### Protected Metatables
+
+You can prevent users from accessing or changing a metatable:
+
+```lua
+local t = {}
+local mt = {
+  __metatable = "This is protected",
+  __index = {value = 42}
+}
+
+setmetatable(t, mt)
+
+print(getmetatable(t))        -- "This is protected"
+-- setmetatable(t, {})        -- error! cannot change protected metatable
+print(t.value)                -- 42
+```
+
+## Metamethods
+
+Lua defines 25 metamethods (from `ltm.h:18-45`) that control different behaviors:
+
+### Index Metamethods
+
+<Tabs>
+  <Tab title="__index">
+    Called when accessing a missing key in a table.
+    
+    ```lua
+    -- Function form
+    local defaults = {}
+    local mt = {
+      __index = function(table, key)
+        print("Looking for key:", key)
+        return "not found"
+      end
+    }
+    setmetatable(defaults, mt)
+    print(defaults.foo)  -- "Looking for key: foo" → "not found"
+    
+    -- Table form (lookup in another table)
+    local parent = {x = 10, y = 20}
+    local child = {}
+    setmetatable(child, {__index = parent})
+    
+    print(child.x)  -- 10 (found in parent)
+    print(child.z)  -- nil (not in parent either)
+    ```
+  </Tab>
+  
+  <Tab title="__newindex">
+    Called when assigning to a missing key in a table.
+    
+    ```lua
+    local t = {}
+    local mt = {
+      __newindex = function(table, key, value)
+        print(string.format("Setting %s = %s", key, value))
+        rawset(table, key, value)  -- actually store it
+      end
+    }
+    setmetatable(t, mt)
+    
+    t.foo = "bar"  -- "Setting foo = bar"
+    t.foo = "baz"  -- no message (key exists, metamethod not called)
+    
+    -- Table form (redirect assignments)
+    local proxy = {}
+    local storage = {}
+    setmetatable(proxy, {__newindex = storage})
+    
+    proxy.x = 10
+    print(proxy.x)    -- nil (stored in storage, not proxy)
+    print(storage.x)  -- 10
+    ```
+  </Tab>
+</Tabs>
+
+<Info>
+  From the test suite (`testes/events.lua:41-50`), `__index` receives three arguments: the table, the key, and an extra value (typically nil). The metamethod can return multiple values; the second return value is ignored.
+</Info>
+
+### Arithmetic Metamethods
+
+```lua
+local Vector = {}
+Vector.__index = Vector
+
+function Vector.new(x, y)
+  return setmetatable({x = x, y = y}, Vector)
+end
+
+-- Addition
+Vector.__add = function(a, b)
+  return Vector.new(a.x + b.x, a.y + b.y)
+end
+
+-- Subtraction
+Vector.__sub = function(a, b)
+  return Vector.new(a.x - b.x, a.y - b.y)
+end
+
+-- Multiplication (scalar)
+Vector.__mul = function(a, b)
+  if type(a) == "number" then
+    return Vector.new(a * b.x, a * b.y)
+  else
+    return Vector.new(a.x * b, a.y * b)
+  end
+end
+
+-- Unary minus
+Vector.__unm = function(v)
+  return Vector.new(-v.x, -v.y)
+end
+
+local v1 = Vector.new(3, 4)
+local v2 = Vector.new(1, 2)
+
+local v3 = v1 + v2  -- Vector(4, 6)
+local v4 = v1 - v2  -- Vector(2, 2)
+local v5 = 2 * v1   -- Vector(6, 8)
+local v6 = -v1      -- Vector(-3, -4)
+```
+
+<AccordionGroup>
+  <Accordion title="All Arithmetic Metamethods">
+    From `ltm.h:26-39` and `lua.h:215-229`, Lua supports these arithmetic metamethods:
+    
+    ```lua
+    local mt = {
+      __add = function(a, b) end,      -- a + b
+      __sub = function(a, b) end,      -- a - b
+      __mul = function(a, b) end,      -- a * b
+      __div = function(a, b) end,      -- a / b (float division)
+      __idiv = function(a, b) end,     -- a // b (floor division)
+      __mod = function(a, b) end,      -- a % b (modulo)
+      __pow = function(a, b) end,      -- a ^ b (exponentiation)
+      __unm = function(a) end,         -- -a (unary minus)
+      
+      -- Bitwise operations
+      __band = function(a, b) end,     -- a & b (bitwise AND)
+      __bor = function(a, b) end,      -- a | b (bitwise OR)
+      __bxor = function(a, b) end,     -- a ~ b (bitwise XOR)
+      __bnot = function(a) end,        -- ~a (bitwise NOT)
+      __shl = function(a, b) end,      -- a << b (left shift)
+      __shr = function(a, b) end,      -- a >> b (right shift)
+    }
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Comparison Metamethods
+
+```lua
+local Person = {}
+Person.__index = Person
+
+function Person.new(name, age)
+  return setmetatable({name = name, age = age}, Person)
+end
+
+-- Equality
+Person.__eq = function(a, b)
+  return a.name == b.name and a.age == b.age
+end
+
+-- Less than
+Person.__lt = function(a, b)
+  return a.age < b.age
+end
+
+-- Less than or equal
+Person.__le = function(a, b)
+  return a.age <= b.age
+end
+
+local p1 = Person.new("Alice", 30)
+local p2 = Person.new("Bob", 25)
+local p3 = Person.new("Alice", 30)
+
+assert(p1 == p3)     -- true (same name and age)
+assert(p2 < p1)      -- true (Bob is younger)
+assert(p2 <= p1)     -- true
+assert(not (p1 < p3)) -- false (same age)
+```
+
+<Note>
+  For `>` and `>=`, Lua automatically translates them using `__lt` and `__le`:
+  - `a > b` becomes `b < a` (uses `__lt`)
+  - `a >= b` becomes `b <= a` (uses `__le`)
+  
+  So you only need to define `__lt` and `__le`.
+</Note>
+
+### Other Metamethods
+
+<Tabs>
+  <Tab title="__tostring">
+    Controls how objects are converted to strings.
+    
+    ```lua
+    local Person = {}
+    Person.__index = Person
+    
+    function Person.new(name, age)
+      return setmetatable({name = name, age = age}, Person)
+    end
+    
+    Person.__tostring = function(p)
+      return string.format("%s (%d years old)", p.name, p.age)
+    end
+    
+    local person = Person.new("Alice", 30)
+    print(person)          -- "Alice (30 years old)"
+    print(tostring(person)) -- "Alice (30 years old)"
+    ```
+  </Tab>
+  
+  <Tab title="__len">
+    Controls the `#` length operator.
+    
+    ```lua
+    local Set = {}
+    Set.__index = Set
+    
+    function Set.new()
+      return setmetatable({items = {}}, Set)
+    end
+    
+    function Set:add(item)
+      self.items[item] = true
+    end
+    
+    Set.__len = function(s)
+      local count = 0
+      for _ in pairs(s.items) do
+        count = count + 1
+      end
+      return count
+    end
+    
+    local set = Set.new()
+    set:add("apple")
+    set:add("banana")
+    print(#set)  -- 2
+    ```
+  </Tab>
+  
+  <Tab title="__call">
+    Makes tables callable like functions.
+    
+    ```lua
+    local Multiplier = {}
+    Multiplier.__index = Multiplier
+    
+    function Multiplier.new(factor)
+      return setmetatable({factor = factor}, Multiplier)
+    end
+    
+    Multiplier.__call = function(m, value)
+      return m.factor * value
+    end
+    
+    local double = Multiplier.new(2)
+    local triple = Multiplier.new(3)
+    
+    print(double(5))  -- 10
+    print(triple(5))  -- 15
+    ```
+  </Tab>
+  
+  <Tab title="__concat">
+    Controls the `..` concatenation operator.
+    
+    ```lua
+    local StringBuilder = {}
+    StringBuilder.__index = StringBuilder
+    
+    function StringBuilder.new(str)
+      return setmetatable({str = str or ""}, StringBuilder)
+    end
+    
+    StringBuilder.__concat = function(a, b)
+      local str_a = type(a) == "table" and a.str or a
+      local str_b = type(b) == "table" and b.str or b
+      return StringBuilder.new(str_a .. str_b)
+    end
+    
+    local s1 = StringBuilder.new("Hello")
+    local s2 = StringBuilder.new(" World")
+    local s3 = s1 .. s2
+    print(s3.str)  -- "Hello World"
+    ```
+  </Tab>
+</Tabs>
+
+### Special Metamethods
+
+<AccordionGroup>
+  <Accordion title="__gc (Garbage Collection)">
+    Called when an object is about to be collected by the garbage collector.
+    
+    ```lua
+    local Resource = {}
+    Resource.__index = Resource
+    
+    function Resource.new(name)
+      local r = setmetatable({name = name}, Resource)
+      print("Resource created:", name)
+      return r
+    end
+    
+    Resource.__gc = function(r)
+      print("Resource destroyed:", r.name)
+    end
+    
+    do
+      local temp = Resource.new("temp_file")
+    end  -- temp goes out of scope
+    
+    collectgarbage()  -- "Resource destroyed: temp_file"
+    ```
+    
+    <Warning>
+      The `__gc` metamethod only works for tables in Lua 5.2+. In earlier versions, it only worked for userdata.
+    </Warning>
+  </Accordion>
+  
+  <Accordion title="__mode (Weak Tables)">
+    Controls whether table keys or values are weak references.
+    
+    ```lua
+    -- Weak values (values can be collected)
+    local weak_values = setmetatable({}, {__mode = "v"})
+    local obj = {}
+    weak_values.key = obj
+    print(weak_values.key)  -- table
+    obj = nil
+    collectgarbage()
+    print(weak_values.key)  -- nil (collected)
+    
+    -- Weak keys (keys can be collected)
+    local weak_keys = setmetatable({}, {__mode = "k"})
+    local key = {}
+    weak_keys[key] = "value"
+    print(weak_keys[key])  -- "value"
+    key = nil
+    collectgarbage()
+    -- Entry removed when key is collected
+    
+    -- Weak keys and values
+    local weak_both = setmetatable({}, {__mode = "kv"})
+    ```
+  </Accordion>
+  
+  <Accordion title="__close (To-be-closed Variables)">
+    Called when a to-be-closed variable goes out of scope.
+    
+    ```lua
+    local File = {}
+    File.__index = File
+    
+    function File.open(name)
+      print("Opening file:", name)
+      return setmetatable({name = name}, File)
+    end
+    
+    File.__close = function(f)
+      print("Closing file:", f.name)
+    end
+    
+    do
+      local f <close> = File.open("data.txt")
+      print("Using file...")
+    end  -- __close automatically called here
+    -- Output:
+    -- Opening file: data.txt
+    -- Using file...
+    -- Closing file: data.txt
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Common Patterns
+
+### Default Values
+
+```lua
+local function setDefault(t, default)
+  return setmetatable(t, {
+    __index = function(_, key)
+      return default
+    end
+  })
+end
+
+local counts = setDefault({}, 0)
+counts.apples = counts.apples + 1  -- 0 + 1 = 1
+counts.oranges = counts.oranges + 1  -- 0 + 1 = 1
+print(counts.bananas)  -- 0 (default)
+```
+
+### Read-Only Tables
+
+```lua
+local function readOnly(t)
+  return setmetatable({}, {
+    __index = t,
+    __newindex = function(_, key, value)
+      error("attempt to modify read-only table")
+    end
+  })
+end
+
+local config = {host = "localhost", port = 8080}
+local ro_config = readOnly(config)
+
+print(ro_config.host)  -- "localhost"
+-- ro_config.host = "other"  -- error!
+```
+
+### Property Access Tracking
+
+```lua
+local function tracked(t)
+  local accesses = {}
+  
+  return setmetatable({}, {
+    __index = function(_, key)
+      accesses[key] = (accesses[key] or 0) + 1
+      return t[key]
+    end,
+    __newindex = function(_, key, value)
+      t[key] = value
+    end
+  }), accesses
+end
+
+local data = {x = 10, y = 20}
+local proxy, stats = tracked(data)
+
+print(proxy.x)  -- 10
+print(proxy.x)  -- 10
+print(proxy.y)  -- 20
+
+for k, v in pairs(stats) do
+  print(k, "accessed", v, "times")
+end
+-- x accessed 2 times
+-- y accessed 1 times
+```
+
+### Class-like Objects
+
+```lua
+local Animal = {}
+Animal.__index = Animal
+
+function Animal.new(name)
+  local self = setmetatable({}, Animal)
+  self.name = name
+  return self
+end
+
+function Animal:speak()
+  print(self.name .. " makes a sound")
+end
+
+local Dog = setmetatable({}, {__index = Animal})
+Dog.__index = Dog
+
+function Dog.new(name, breed)
+  local self = Animal.new(name)
+  setmetatable(self, Dog)
+  self.breed = breed
+  return self
+end
+
+function Dog:speak()
+  print(self.name .. " barks")
+end
+
+local animal = Animal.new("Generic")
+animal:speak()  -- "Generic makes a sound"
+
+local dog = Dog.new("Buddy", "Golden Retriever")
+dog:speak()  -- "Buddy barks"
+```
+
+### Memoization
+
+```lua
+local function memoize(f)
+  local cache = {}
+  return setmetatable({}, {
+    __index = function(_, key)
+      if cache[key] == nil then
+        cache[key] = f(key)
+      end
+      return cache[key]
+    end
+  })
+end
+
+local fibonacci = memoize(function(n)
+  if n < 2 then return n end
+  return fibonacci[n-1] + fibonacci[n-2]
+end)
+
+print(fibonacci[10])  -- 55 (computed once)
+print(fibonacci[10])  -- 55 (cached)
+```
+
+## Metatable Internals
+
+From the source code (`lobject.h:776-785` and `ltable.h:19-23`), tables store metamethod information efficiently:
+
+```c
+typedef struct Table {
+  CommonHeader;
+  lu_byte flags;        /* 1<<p means tagmethod(p) is not present */
+  lu_byte lsizenode;
+  unsigned int asize;
+  Value *array;
+  Node *node;
+  struct Table *metatable;  /* pointer to metatable */
+  GCObject *gclist;
+} Table;
+```
+
+<Info>
+  The `flags` field (`ltm.h:49-54`) caches which fast-access metamethods (`__index`, `__newindex`, `__gc`, `__mode`, `__len`, `__eq`) are present, avoiding repeated lookups.
+</Info>
+
+## Best Practices
+
+<Steps>
+  <Step title="Use rawget/rawset to bypass metamethods">
+    ```lua
+    local t = setmetatable({}, {
+      __index = function() return "default" end
+    })
+    
+    print(t.foo)           -- "default" (calls __index)
+    print(rawget(t, "foo")) -- nil (bypasses __index)
+    
+    rawset(t, "bar", "value")  -- bypasses __newindex
+    ```
+  </Step>
+  
+  <Step title="Be careful with __gc and cyclic references">
+    ```lua
+    -- Potentially problematic
+    local obj = setmetatable({}, {__gc = function(o) print("gc") end})
+    obj.cycle = obj  -- cyclic reference
+    
+    -- Finalizer may delay collection or cause issues
+    ```
+  </Step>
+  
+  <Step title="Protect metatables when needed">
+    ```lua
+    local mt = {
+      __metatable = "protected",  -- prevents getmetatable/setmetatable
+      __index = {value = 42}
+    }
+    ```
+  </Step>
+  
+  <Step title="Use __index table form when possible">
+    ```lua
+    -- Faster: direct table lookup
+    Class.__index = Class
+    
+    -- Slower: function call overhead
+    Class.__index = function(t, k) return Class[k] end
+    ```
+  </Step>
+</Steps>
+
+## Performance Considerations
+
+<Warning>
+  Metamethods add overhead. For performance-critical code:
+  
+  1. Use `rawget`/`rawset` to bypass metamethods when appropriate
+  2. Prefer `__index` as a table rather than a function
+  3. Cache metamethod results when possible
+  4. Consider that the first six metamethods (`__index`, `__newindex`, `__gc`, `__mode`, `__len`, `__eq`) are optimized with the flags cache
+</Warning>
+
+```lua
+-- Slow: function called on every access
+local mt1 = {
+  __index = function(t, k)
+    return expensive_computation(k)
+  end
+}
+
+-- Better: cache results
+local cache = {}
+local mt2 = {
+  __index = function(t, k)
+    if cache[k] == nil then
+      cache[k] = expensive_computation(k)
+    end
+    return cache[k]
+  end
+}
+```
+
+## Next Steps
+
+- [Coroutines](/concepts/coroutines) - Understanding Lua's cooperative multithreading
+- [Garbage Collection](/concepts/garbage-collection) - How `__gc` and weak tables work

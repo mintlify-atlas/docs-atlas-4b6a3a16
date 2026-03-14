@@ -1,0 +1,464 @@
+---
+title: I/O Library  
+description: File input and output operations
+---
+
+The I/O library provides functions for file manipulation. It offers two different styles: **simple model** (using default files) and **complete model** (explicit file handles).
+
+## Default Files
+
+Lua maintains three default file handles:
+- **stdin**: standard input
+- **stdout**: standard output  
+- **stderr**: standard error
+
+Simple I/O functions operate on these by default.
+
+## Simple I/O Model
+
+### io.write(...)
+
+Writes values to the default output file.
+
+**Parameters:**
+- `...`: values to write (strings or numbers)
+
+**Returns:** the file handle or (fail, error message)
+
+```lua
+io.write("Hello, World!\n")
+io.write("The answer is ", 42, "\n")
+
+-- Chain writes
+io.write("Line 1\n")
+  :write("Line 2\n")
+  :write("Line 3\n")
+```
+
+### io.read(...)
+
+Reads from the default input file according to the given formats.
+
+**Formats:**
+- `"n"`: reads a number
+- `"a"`: reads the whole file
+- `"l"`: reads a line (default)
+- `"L"`: reads a line keeping the newline
+- `number`: reads this many bytes
+
+**Returns:** read values or fail
+
+```lua
+-- Read a line
+local line = io.read()
+
+-- Read a number
+local num = io.read("n")
+
+-- Read multiple formats
+local num, line = io.read("n", "l")
+
+-- Read entire file
+local content = io.read("a")
+
+-- Read 10 bytes
+local data = io.read(10)
+```
+
+### io.lines([filename, ...])
+
+Returns an iterator function that reads from the file (or stdin if no filename) according to the given formats.
+
+**Parameters:**
+- `filename` (optional): file to read from
+- `...`: formats (default: "l")
+
+**Returns:** iterator function
+
+```lua
+-- Iterate over lines in a file
+for line in io.lines("file.txt") do
+    print(line)
+end
+
+-- Iterate over numbers
+for num in io.lines("numbers.txt", "n") do
+    print(num * 2)
+end
+
+-- Multiple formats per iteration
+for name, age in io.lines("data.txt", "*l", "*n") do
+    print(name, age)
+end
+```
+
+## File Operations
+
+### io.open(filename [, mode])
+
+Opens a file in the specified mode.
+
+**Modes:**
+- `"r"`: read (default)
+- `"w"`: write (overwrite)
+- `"a"`: append
+- `"r+"`: read/write (must exist)
+- `"w+"`: read/write (overwrite)
+- `"a+"`: read/append
+- Add `"b"` for binary mode (e.g., `"rb"`, `"wb"`)
+
+**Returns:** file handle or (fail, error message)
+
+```lua
+-- Open for reading
+local file = assert(io.open("input.txt", "r"))
+local content = file:read("a")
+file:close()
+
+-- Open for writing
+local file = assert(io.open("output.txt", "w"))
+file:write("Hello\n")
+file:close()
+
+-- Error handling
+local file, err = io.open("missing.txt", "r")
+if not file then
+    print("Error:", err)
+end
+```
+
+### io.close([file])
+
+Closes the given file (or the default output file if none provided).
+
+**Returns:** true or (fail, error message)
+
+```lua
+local file = io.open("file.txt", "r")
+-- ... use file ...
+file:close()  -- or io.close(file)
+```
+
+### io.flush()
+
+Flushes the default output file.
+
+```lua
+io.write("Buffered output")
+io.flush()  -- Ensure it's written immediately
+```
+
+### io.type(obj)
+
+Checks if `obj` is a valid file handle.
+
+**Returns:**
+- `"file"` if obj is an open file handle
+- `"closed file"` if obj is a closed file handle
+- **fail** if obj is not a file handle
+
+```lua
+local file = io.open("test.txt", "r")
+print(io.type(file))       -- "file"
+file:close()
+print(io.type(file))       -- "closed file"
+print(io.type("hello"))    -- fail
+```
+
+### io.input([file])
+
+Sets or gets the default input file.
+
+**Parameters:**
+- `file` (optional): filename or file handle
+
+**Returns:** current input file handle
+
+```lua
+-- Set from filename
+io.input("input.txt")
+local line = io.read()
+
+-- Set from handle
+local f = io.open("data.txt", "r")
+io.input(f)
+
+-- Get current
+local current = io.input()
+```
+
+### io.output([file])
+
+Sets or gets the default output file.
+
+```lua
+-- Set from filename
+io.output("output.txt")
+io.write("Hello\n")
+
+-- Restore to stdout
+io.output(io.stdout)
+```
+
+## Complete I/O Model
+
+File handles have their own methods:
+
+### file:read(...)
+
+Reads from the file according to the given formats.
+
+```lua
+local file = assert(io.open("data.txt", "r"))
+
+-- Read line by line
+local line1 = file:read("l")
+local line2 = file:read("l")
+
+-- Read whole file
+file:seek("set")  -- rewind
+local all = file:read("a")
+
+file:close()
+```
+
+### file:write(...)
+
+Writes values to the file.
+
+**Returns:** the file handle or (fail, error message)
+
+```lua
+local file = assert(io.open("output.txt", "w"))
+file:write("Line 1\n")
+file:write("Line 2\n")
+file:write("Count: ", 42, "\n")
+file:close()
+```
+
+### file:lines(...)
+
+Returns an iterator that reads from the file.
+
+```lua
+local file = assert(io.open("data.txt", "r"))
+for line in file:lines() do
+    print(line)
+end
+file:close()
+
+-- Automatically closes file
+for line in io.lines("data.txt") do
+    print(line)
+end
+```
+
+### file:seek([whence [, offset]])
+
+Sets and gets the file position.
+
+**Whence values:**
+- `"set"`: from beginning (default offset: 0)
+- `"cur"`: from current position (default offset: 0)
+- `"end"`: from end (default offset: 0)
+
+**Returns:** new position or (fail, error message)
+
+```lua
+local file = assert(io.open("file.txt", "r"))
+
+-- Get current position
+local pos = file:seek()
+
+-- Go to beginning
+file:seek("set", 0)
+
+-- Go to end
+local size = file:seek("end")
+
+-- Go to position 100
+file:seek("set", 100)
+
+-- Move forward 10 bytes
+file:seek("cur", 10)
+
+file:close()
+```
+
+### file:flush()
+
+Flushes any buffered data for the file.
+
+```lua
+local file = assert(io.open("log.txt", "w"))
+file:write("Important log entry\n")
+file:flush()  -- Ensure it's written immediately
+```
+
+### file:close()
+
+Closes the file.
+
+**Returns:** true or (fail, error message)
+
+```lua
+local file = io.open("file.txt", "r")
+if file then
+    -- ... use file ...
+    file:close()
+end
+```
+
+## Process I/O
+
+### io.popen(prog [, mode])
+
+Starts program `prog` in a separated process and returns a file handle for reading from or writing to the program.
+
+**Modes:**
+- `"r"`: read from program's stdout (default)
+- `"w"`: write to program's stdin
+
+**Returns:** file handle or (fail, error message)
+
+```lua
+-- Execute command and read output
+local handle = io.popen("ls -l")
+local result = handle:read("a")
+handle:close()
+print(result)
+
+-- Write to command
+local handle = io.popen("cat > output.txt", "w")
+handle:write("Line 1\n")
+handle:write("Line 2\n")
+handle:close()
+```
+
+<Warning>
+`io.popen` is not available on all platforms. Check the return value for errors.
+</Warning>
+
+### io.tmpfile()
+
+Returns a handle for a temporary file opened in update mode (read/write). The file is automatically deleted when the program ends.
+
+**Returns:** file handle or (fail, error message)
+
+```lua
+local tmp = assert(io.tmpfile())
+tmp:write("Temporary data\n")
+tmp:seek("set")  -- rewind
+local data = tmp:read("a")
+print(data)
+tmp:close()  -- file deleted
+```
+
+## Common Patterns
+
+<AccordionGroup>
+  <Accordion title="Read entire file">
+    ```lua
+    local function read_file(filename)
+        local file = assert(io.open(filename, "r"))
+        local content = file:read("a")
+        file:close()
+        return content
+    end
+    
+    local text = read_file("config.txt")
+    ```
+  </Accordion>
+  
+  <Accordion title="Write entire file">
+    ```lua
+    local function write_file(filename, content)
+        local file = assert(io.open(filename, "w"))
+        file:write(content)
+        file:close()
+    end
+    
+    write_file("output.txt", "Hello, World!\n")
+    ```
+  </Accordion>
+  
+  <Accordion title="Append to file">
+    ```lua
+    local function append_file(filename, content)
+        local file = assert(io.open(filename, "a"))
+        file:write(content)
+        file:close()
+    end
+    
+    append_file("log.txt", "New entry\n")
+    ```
+  </Accordion>
+  
+  <Accordion title="Process file line by line">
+    ```lua
+    local count = 0
+    for line in io.lines("file.txt") do
+        count = count + 1
+        if line:match("pattern") then
+            print(count, line)
+        end
+    end
+    ```
+  </Accordion>
+  
+  <Accordion title="Copy file">
+    ```lua
+    local function copy_file(src, dest)
+        local input = assert(io.open(src, "rb"))
+        local output = assert(io.open(dest, "wb"))
+        
+        local data = input:read("a")
+        output:write(data)
+        
+        input:close()
+        output:close()
+    end
+    
+    copy_file("source.txt", "destination.txt")
+    ```
+  </Accordion>
+  
+  <Accordion title="Safe file operations">
+    ```lua
+    local function safe_write(filename, content)
+        local file, err = io.open(filename, "w")
+        if not file then
+            return false, err
+        end
+        
+        local success, write_err = file:write(content)
+        if not success then
+            file:close()
+            return false, write_err
+        end
+        
+        file:close()
+        return true
+    end
+    
+    local ok, err = safe_write("test.txt", "data")
+    if not ok then
+        print("Error:", err)
+    end
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Binary vs Text Mode
+
+<Note>
+On some systems (notably Windows), there's a difference between text and binary mode:
+- **Text mode** translates newlines (`\n` ↔ `\r\n`)
+- **Binary mode** (`"b"`) reads/writes bytes exactly as-is
+
+Always use binary mode for non-text files (images, executables, etc.).
+</Note>
+
+## Reference
+
+Source: `liolib.c`

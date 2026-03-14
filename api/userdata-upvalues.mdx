@@ -1,0 +1,622 @@
+---
+title: Userdata and Upvalues
+description: Functions for managing userdata and function upvalues
+---
+
+Lua allows you to create userdata (arbitrary C data wrapped in Lua values) and manage function upvalues (persistent local variables for C functions).
+
+## Userdata
+
+Userdata represents arbitrary C data in Lua. There are two types:
+- **Full userdata**: A memory block allocated by Lua
+- **Light userdata**: A C pointer value
+
+### lua_newuserdatauv
+
+Creates new full userdata with associated user values.
+
+```c
+void *lua_newuserdatauv(lua_State *L, size_t size, int nuvalue);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="size" type="size_t" required>
+  Size of the memory block to allocate in bytes.
+</ParamField>
+
+<ParamField path="nuvalue" type="int" required>
+  Number of associated user values (Lua values that can be stored with the userdata).
+</ParamField>
+
+<ResponseField name="return" type="void*">
+  Pointer to the allocated memory block. The userdata is also pushed onto the stack.
+</ResponseField>
+
+<Note>
+The macro `lua_newuserdata(L, size)` is equivalent to `lua_newuserdatauv(L, size, 1)` for compatibility.
+</Note>
+
+### Example
+
+```c
+// Define a C structure
+typedef struct {
+    int id;
+    char name[64];
+    double balance;
+} Account;
+
+// Create userdata wrapping the structure
+static int create_account(lua_State *L) {
+    int id = luaL_checkinteger(L, 1);
+    const char *name = luaL_checkstring(L, 2);
+    double balance = luaL_checknumber(L, 3);
+    
+    // Allocate userdata
+    Account *acc = (Account *)lua_newuserdatauv(L, sizeof(Account), 1);
+    
+    // Initialize the structure
+    acc->id = id;
+    strncpy(acc->name, name, sizeof(acc->name) - 1);
+    acc->name[sizeof(acc->name) - 1] = '\0';
+    acc->balance = balance;
+    
+    // Set metatable
+    luaL_getmetatable(L, "Account");
+    lua_setmetatable(L, -2);
+    
+    return 1;  // Return the userdata
+}
+
+// Access userdata
+static int get_balance(lua_State *L) {
+    Account *acc = (Account *)luaL_checkudata(L, 1, "Account");
+    lua_pushnumber(L, acc->balance);
+    return 1;
+}
+
+// Modify userdata
+static int deposit(lua_State *L) {
+    Account *acc = (Account *)luaL_checkudata(L, 1, "Account");
+    double amount = luaL_checknumber(L, 2);
+    
+    if (amount < 0) {
+        return luaL_error(L, "amount must be positive");
+    }
+    
+    acc->balance += amount;
+    lua_pushnumber(L, acc->balance);
+    return 1;
+}
+```
+
+---
+
+### lua_getiuservalue
+
+Gets a user value associated with userdata.
+
+```c
+int lua_getiuservalue(lua_State *L, int idx, int n);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  Stack index of the userdata.
+</ParamField>
+
+<ParamField path="n" type="int" required>
+  Index of the user value (1-based).
+</ParamField>
+
+<ResponseField name="return" type="int">
+  The type of the pushed value, or `LUA_TNONE` if the index is invalid.
+</ResponseField>
+
+<Note>
+The macro `lua_getuservalue(L, idx)` is equivalent to `lua_getiuservalue(L, idx, 1)` for compatibility.
+</Note>
+
+---
+
+### lua_setiuservalue
+
+Sets a user value associated with userdata.
+
+```c
+int lua_setiuservalue(lua_State *L, int idx, int n);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  Stack index of the userdata.
+</ParamField>
+
+<ParamField path="n" type="int" required>
+  Index of the user value to set (1-based). The value to set must be on top of the stack.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  1 on success, 0 if the index is invalid.
+</ResponseField>
+
+<Note>
+The macro `lua_setuservalue(L, idx)` is equivalent to `lua_setiuservalue(L, idx, 1)` for compatibility.
+</Note>
+
+### Example
+
+```c
+// Create userdata with multiple user values
+static int create_file(lua_State *L) {
+    const char *filename = luaL_checkstring(L, 1);
+    FILE *f = fopen(filename, "r");
+    
+    if (!f) {
+        lua_pushnil(L);
+        lua_pushfstring(L, "cannot open %s", filename);
+        return 2;
+    }
+    
+    // Create userdata with 2 user values
+    FILE **pf = (FILE **)lua_newuserdatauv(L, sizeof(FILE *), 2);
+    *pf = f;
+    
+    // Store filename in user value 1
+    lua_pushstring(L, filename);
+    lua_setiuservalue(L, -2, 1);
+    
+    // Store mode in user value 2
+    lua_pushstring(L, "r");
+    lua_setiuservalue(L, -2, 2);
+    
+    // Set metatable
+    luaL_getmetatable(L, "File");
+    lua_setmetatable(L, -2);
+    
+    return 1;
+}
+
+// Retrieve user values
+static int file_info(lua_State *L) {
+    luaL_checkudata(L, 1, "File");
+    
+    // Create table for info
+    lua_newtable(L);
+    
+    // Get filename
+    lua_getiuservalue(L, 1, 1);
+    lua_setfield(L, -2, "filename");
+    
+    // Get mode
+    lua_getiuservalue(L, 1, 2);
+    lua_setfield(L, -2, "mode");
+    
+    return 1;
+}
+```
+
+---
+
+## Light Userdata
+
+### lua_pushlightuserdata
+
+Pushes a light userdata (C pointer) onto the stack.
+
+```c
+void lua_pushlightuserdata(lua_State *L, void *p);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="p" type="void*" required>
+  The pointer to push.
+</ParamField>
+
+<Note>
+Light userdata is just a pointer value. It has no metatable and is not collected by the garbage collector.
+</Note>
+
+### Example
+
+```c
+// Store C pointer in Lua
+static int store_context(lua_State *L) {
+    void *ctx = get_application_context();
+    lua_pushlightuserdata(L, ctx);
+    lua_setglobal(L, "app_context");
+    return 0;
+}
+
+// Retrieve C pointer from Lua
+static int use_context(lua_State *L) {
+    lua_getglobal(L, "app_context");
+    void *ctx = lua_touserdata(L, -1);
+    
+    if (ctx) {
+        // Use the context
+        do_something_with_context(ctx);
+    }
+    
+    return 0;
+}
+
+// Using light userdata as table key
+void registry_pattern(lua_State *L) {
+    static int unique_key;  // Address is unique
+    
+    // Store value
+    lua_pushlightuserdata(L, &unique_key);
+    lua_pushstring(L, "my value");
+    lua_rawset(L, LUA_REGISTRYINDEX);
+    
+    // Retrieve value
+    lua_pushlightuserdata(L, &unique_key);
+    lua_rawget(L, LUA_REGISTRYINDEX);
+    const char *value = lua_tostring(L, -1);
+}
+```
+
+---
+
+## Upvalues
+
+Upvalues are persistent local variables for C functions, allowing C closures to maintain state.
+
+### lua_pushcclosure
+
+Creates a C closure with upvalues.
+
+```c
+void lua_pushcclosure(lua_State *L, lua_CFunction fn, int n);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="fn" type="lua_CFunction" required>
+  The C function.
+</ParamField>
+
+<ParamField path="n" type="int" required>
+  Number of upvalues (0-255). The top `n` values on the stack become the upvalues.
+</ParamField>
+
+<Note>
+The macro `lua_pushcfunction(L, f)` is equivalent to `lua_pushcclosure(L, f, 0)`.
+Upvalues are accessed using pseudo-indices: `lua_upvalueindex(i)` where `i` is 1-based.
+</Note>
+
+### Example
+
+```c
+// Counter using upvalues
+static int counter(lua_State *L) {
+    // Get current count from upvalue
+    lua_Integer count = lua_tointeger(L, lua_upvalueindex(1));
+    count++;
+    
+    // Update upvalue
+    lua_pushinteger(L, count);
+    lua_replace(L, lua_upvalueindex(1));
+    
+    // Return new count
+    lua_pushinteger(L, count);
+    return 1;
+}
+
+static int create_counter(lua_State *L) {
+    // Initial value
+    lua_Integer initial = luaL_optinteger(L, 1, 0);
+    
+    // Push initial count as upvalue
+    lua_pushinteger(L, initial);
+    
+    // Create closure
+    lua_pushcclosure(L, counter, 1);
+    
+    return 1;
+}
+
+// Usage from Lua:
+// local c1 = create_counter(0)
+// print(c1())  -- 1
+// print(c1())  -- 2
+// local c2 = create_counter(100)
+// print(c2())  -- 101
+```
+
+---
+
+### lua_getupvalue
+
+Gets information about a closure's upvalue.
+
+```c
+const char *lua_getupvalue(lua_State *L, int funcindex, int n);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="funcindex" type="int" required>
+  Stack index of the function.
+</ParamField>
+
+<ParamField path="n" type="int" required>
+  Upvalue index (1-based).
+</ParamField>
+
+<ResponseField name="return" type="const char*">
+  Name of the upvalue, or NULL if the index is invalid. For C functions, returns an empty string. Pushes the upvalue's value onto the stack.
+</ResponseField>
+
+---
+
+### lua_setupvalue
+
+Sets the value of a closure's upvalue.
+
+```c
+const char *lua_setupvalue(lua_State *L, int funcindex, int n);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="funcindex" type="int" required>
+  Stack index of the function.
+</ParamField>
+
+<ParamField path="n" type="int" required>
+  Upvalue index (1-based). The new value must be on top of the stack.
+</ParamField>
+
+<ResponseField name="return" type="const char*">
+  Name of the upvalue, or NULL if the index is invalid. Pops the value from the stack.
+</ResponseField>
+
+### Example
+
+```c
+// Inspect function upvalues
+void print_upvalues(lua_State *L, int idx) {
+    idx = lua_absindex(L, idx);
+    
+    printf("Upvalues:\n");
+    for (int i = 1; ; i++) {
+        const char *name = lua_getupvalue(L, idx, i);
+        if (name == NULL) break;
+        
+        printf("  [%d] %s = %s\n", i, 
+               *name ? name : "(no name)",
+               luaL_tolstring(L, -1, NULL));
+        
+        lua_pop(L, 2);  // Pop value and string from luaL_tolstring
+    }
+}
+
+// Modify upvalue
+void reset_counter(lua_State *L, int func_idx) {
+    func_idx = lua_absindex(L, func_idx);
+    
+    lua_pushinteger(L, 0);  // New value
+    const char *name = lua_setupvalue(L, func_idx, 1);
+    
+    if (name) {
+        printf("Reset upvalue '%s'\n", name);
+    } else {
+        printf("Failed to reset upvalue\n");
+    }
+}
+```
+
+---
+
+## Practical Examples
+
+### Database Connection Manager
+
+```c
+typedef struct {
+    void *connection;
+    int is_open;
+    char host[256];
+} DBConnection;
+
+static int db_connect(lua_State *L) {
+    const char *host = luaL_checkstring(L, 1);
+    
+    // Create userdata
+    DBConnection *db = lua_newuserdatauv(L, sizeof(DBConnection), 1);
+    
+    // Initialize
+    db->connection = connect_to_database(host);
+    db->is_open = (db->connection != NULL);
+    strncpy(db->host, host, sizeof(db->host) - 1);
+    
+    if (!db->is_open) {
+        return luaL_error(L, "connection failed");
+    }
+    
+    // Store connection options in user value
+    lua_createtable(L, 0, 2);
+    lua_pushstring(L, host);
+    lua_setfield(L, -2, "host");
+    lua_pushinteger(L, time(NULL));
+    lua_setfield(L, -2, "connected_at");
+    lua_setiuservalue(L, -2, 1);
+    
+    // Set metatable with __gc
+    luaL_getmetatable(L, "DBConnection");
+    lua_setmetatable(L, -2);
+    
+    return 1;
+}
+
+static int db_execute(lua_State *L) {
+    DBConnection *db = luaL_checkudata(L, 1, "DBConnection");
+    const char *query = luaL_checkstring(L, 2);
+    
+    if (!db->is_open) {
+        return luaL_error(L, "connection is closed");
+    }
+    
+    // Execute query
+    int result = execute_query(db->connection, query);
+    lua_pushinteger(L, result);
+    return 1;
+}
+
+static int db_gc(lua_State *L) {
+    DBConnection *db = luaL_checkudata(L, 1, "DBConnection");
+    
+    if (db->is_open) {
+        close_connection(db->connection);
+        db->is_open = 0;
+        printf("Closed connection to %s\n", db->host);
+    }
+    
+    return 0;
+}
+
+static int db_get_info(lua_State *L) {
+    luaL_checkudata(L, 1, "DBConnection");
+    lua_getiuservalue(L, 1, 1);  // Get stored info table
+    return 1;
+}
+```
+
+### Iterator with Upvalues
+
+```c
+static int iter_next(lua_State *L) {
+    // Upvalue 1: current index
+    // Upvalue 2: table to iterate
+    
+    lua_Integer i = lua_tointeger(L, lua_upvalueindex(1));
+    i++;
+    
+    // Get table[i]
+    lua_pushvalue(L, lua_upvalueindex(2));
+    lua_geti(L, -1, i);
+    
+    if (lua_isnil(L, -1)) {
+        return 0;  // End of iteration
+    }
+    
+    // Update index upvalue
+    lua_pushinteger(L, i);
+    lua_replace(L, lua_upvalueindex(1));
+    
+    // Return index and value
+    lua_pushinteger(L, i);
+    lua_insert(L, -2);
+    return 2;
+}
+
+static int create_iterator(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    
+    // Push upvalues: index and table
+    lua_pushinteger(L, 0);   // Initial index
+    lua_pushvalue(L, 1);     // The table
+    
+    // Create closure
+    lua_pushcclosure(L, iter_next, 2);
+    
+    return 1;
+}
+
+// Usage:
+// for i, v in create_iterator({10, 20, 30}) do
+//     print(i, v)
+// end
+```
+
+### Caching with Userdata
+
+```c
+typedef struct {
+    char key[256];
+    void *data;
+    size_t size;
+    time_t expires;
+} CacheEntry;
+
+static int cache_create(lua_State *L) {
+    CacheEntry *entry = lua_newuserdatauv(L, sizeof(CacheEntry), 0);
+    memset(entry, 0, sizeof(CacheEntry));
+    
+    luaL_getmetatable(L, "CacheEntry");
+    lua_setmetatable(L, -2);
+    
+    return 1;
+}
+
+static int cache_set(lua_State *L) {
+    CacheEntry *entry = luaL_checkudata(L, 1, "CacheEntry");
+    const char *key = luaL_checkstring(L, 2);
+    size_t len;
+    const char *data = luaL_checklstring(L, 3, &len);
+    int ttl = luaL_optinteger(L, 4, 3600);
+    
+    // Free old data
+    if (entry->data) {
+        free(entry->data);
+    }
+    
+    // Store new data
+    strncpy(entry->key, key, sizeof(entry->key) - 1);
+    entry->data = malloc(len);
+    memcpy(entry->data, data, len);
+    entry->size = len;
+    entry->expires = time(NULL) + ttl;
+    
+    return 0;
+}
+
+static int cache_get(lua_State *L) {
+    CacheEntry *entry = luaL_checkudata(L, 1, "CacheEntry");
+    
+    if (!entry->data) {
+        lua_pushnil(L);
+        return 1;
+    }
+    
+    if (time(NULL) > entry->expires) {
+        lua_pushnil(L);
+        lua_pushstring(L, "expired");
+        return 2;
+    }
+    
+    lua_pushlstring(L, entry->data, entry->size);
+    return 1;
+}
+
+static int cache_gc(lua_State *L) {
+    CacheEntry *entry = luaL_checkudata(L, 1, "CacheEntry");
+    
+    if (entry->data) {
+        free(entry->data);
+        entry->data = NULL;
+    }
+    
+    return 0;
+}
+```

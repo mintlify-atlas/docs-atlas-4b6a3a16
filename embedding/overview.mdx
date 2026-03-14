@@ -1,0 +1,175 @@
+---
+title: Embedding Lua Overview
+description: Learn how to embed Lua as a scripting language in your C/C++ applications
+---
+
+## Why Embed Lua?
+
+Lua is designed as an embeddable scripting language, making it ideal for extending C and C++ applications with user-programmable functionality. Its small footprint, simple C API, and powerful features make it a popular choice for game engines, configuration systems, and extensible applications.
+
+### Key Benefits
+
+- **Lightweight**: The entire Lua runtime is less than 300KB
+- **Fast**: One of the fastest scripting languages available
+- **Simple API**: Clean C API with stack-based operations
+- **Portable**: Pure ANSI C implementation runs anywhere
+- **Extensible**: Easy to expose C functions to Lua
+
+## Common Use Cases
+
+<CardGroup cols={2}>
+  <Card title="Game Scripting" icon="gamepad">
+    Script game logic, AI behavior, and level events without recompiling
+  </Card>
+  <Card title="Configuration" icon="gear">
+    Use Lua as a powerful configuration language with validation
+  </Card>
+  <Card title="Plugin Systems" icon="plug">
+    Allow users to extend your application with custom scripts
+  </Card>
+  <Card title="Data Processing" icon="database">
+    Process data with user-defined transformations
+  </Card>
+</CardGroup>
+
+## The Embedding Workflow
+
+Embedding Lua in your application follows a standard pattern:
+
+<Steps>
+  <Step title="Create a Lua State">
+    Initialize the Lua virtual machine with `luaL_newstate()`
+  </Step>
+  
+  <Step title="Load Standard Libraries">
+    Open the standard libraries your scripts will need with `luaL_openlibs()`
+  </Step>
+  
+  <Step title="Register C Functions">
+    Expose your application's functionality to Lua scripts
+  </Step>
+  
+  <Step title="Execute Lua Code">
+    Load and run Lua scripts using `luaL_loadfile()` or `luaL_loadstring()`
+  </Step>
+  
+  <Step title="Exchange Data">
+    Pass data between C and Lua using the stack-based API
+  </Step>
+  
+  <Step title="Clean Up">
+    Close the Lua state with `lua_close()` when done
+  </Step>
+</Steps>
+
+## Basic Example
+
+Here's a minimal example of embedding Lua:
+
+```c
+#include <lua.h>
+#include <lauxlib.h>
+#include <lualib.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    lua_State *L;
+    
+    /* Create a new Lua state */
+    L = luaL_newstate();
+    if (L == NULL) {
+        fprintf(stderr, "Cannot create Lua state\n");
+        return EXIT_FAILURE;
+    }
+    
+    /* Load standard libraries */
+    luaL_openlibs(L);
+    
+    /* Execute a simple Lua script */
+    if (luaL_dostring(L, "print('Hello from Lua!')") != LUA_OK) {
+        fprintf(stderr, "Error: %s\n", lua_tostring(L, -1));
+        lua_close(L);
+        return EXIT_FAILURE;
+    }
+    
+    /* Clean up */
+    lua_close(L);
+    return EXIT_SUCCESS;
+}
+```
+
+<Note>
+Compile with: `gcc -o embed embed.c -llua -lm`
+</Note>
+
+## Architecture Overview
+
+The Lua C API is built around a virtual stack that acts as a data exchange mechanism:
+
+```
+  C Code                  Lua Virtual Machine
+    |                            |
+    |  Push values to stack      |
+    |--------------------------->|
+    |                            |
+    |  Call Lua functions        |
+    |--------------------------->|
+    |                            |
+    |  Get results from stack    |
+    |<---------------------------|
+    |                            |
+```
+
+All data exchange between C and Lua happens through this stack:
+- C pushes values onto the stack
+- Lua functions read from and write to the stack
+- C retrieves results from the stack
+
+## Memory Management
+
+Lua manages its own memory using a garbage collector. When you embed Lua:
+
+- The `lua_State` owns all Lua objects
+- Lua's GC automatically frees unused objects
+- You can customize memory allocation with `lua_newstate()`
+- Always call `lua_close()` to free all resources
+
+<Warning>
+Never store pointers to Lua strings or objects beyond the scope of the current C function call. The garbage collector may free them at any time.
+</Warning>
+
+## Thread Safety
+
+Lua states are **not thread-safe**. Follow these rules:
+
+- Each `lua_State` can only be used by one thread at a time
+- Create separate states for different threads
+- Use Lua coroutines for cooperative multitasking within one state
+- Implement your own locking if sharing a state between threads
+
+## Error Handling
+
+Lua uses **longjmp** for error handling, which means:
+
+- C functions called by Lua must not have pending C++ destructors
+- Use `lua_pcall()` instead of `lua_call()` to catch errors
+- Errors jump back to the nearest protected call
+- See the [Error Handling](/embedding/error-handling) guide for details
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="C API Basics" href="/embedding/c-api-basics">
+    Learn about lua_State, creating states, and loading libraries
+  </Card>
+  <Card title="Stack Manipulation" href="/embedding/stack-manipulation">
+    Master the stack-based API for data exchange
+  </Card>
+  <Card title="Calling Lua" href="/embedding/calling-lua">
+    Execute Lua functions from C and handle results
+  </Card>
+  <Card title="Error Handling" href="/embedding/error-handling">
+    Handle errors safely with protected calls
+  </Card>
+</CardGroup>

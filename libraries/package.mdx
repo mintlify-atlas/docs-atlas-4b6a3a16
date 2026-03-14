@@ -1,0 +1,508 @@
+---
+title: Package Library
+description: Module loading and management
+---
+
+The package library provides facilities for loading and managing Lua modules. All functions and variables are in the `package` table.
+
+## Module Loading
+
+### require(modname)
+
+Loads the given module. Returns the value returned by the module (usually a table), or `true` if the module returns nothing.
+
+**How it works:**
+1. Checks `package.loaded[modname]`
+2. If not loaded, searches for a loader using `package.searchers`
+3. Calls the loader with the module name
+4. Stores the result in `package.loaded[modname]`
+5. Returns the cached value
+
+```lua
+-- Load standard library
+local math = require "math"
+print(math.pi)
+
+-- Load custom module
+local mymodule = require "mymodule"
+mymodule.do_something()
+
+-- Module is cached
+local m1 = require "mymodule"
+local m2 = require "mymodule"
+print(m1 == m2)  -- true (same table)
+
+-- Nested modules
+local http = require "socket.http"
+```
+
+<Note>
+`require` caches modules in `package.loaded`. To reload a module, set `package.loaded[modname] = nil` first.
+</Note>
+
+### package.loaded
+
+A table used by `require` to control which modules are already loaded. Keys are module names, values are the loaded modules.
+
+```lua
+-- Check if module is loaded
+if package.loaded["mymodule"] then
+    print("Module already loaded")
+end
+
+-- Force reload
+package.loaded["mymodule"] = nil
+require "mymodule"  -- loads fresh copy
+
+-- Inspect loaded modules
+for name, module in pairs(package.loaded) do
+    print(name, type(module))
+end
+```
+
+### package.preload
+
+A table to store loaders for specific modules. Before searching for a module, `require` checks this table.
+
+```lua
+-- Register a module loader
+package.preload["mymodule"] = function()
+    local M = {}
+    function M.greet(name)
+        return "Hello, " .. name
+    end
+    return M
+end
+
+-- Now can require it
+local m = require "mymodule"
+print(m.greet("World"))  -- "Hello, World"
+```
+
+## Search Path
+
+### package.path
+
+The path used by the Lua loader when searching for Lua files. It's a semicolon-separated list of path templates.
+
+**Template substitution:**
+- `?` is replaced by the module name (with `.` converted to `/`)
+
+```lua
+print(package.path)
+-- Typical output:
+-- ./?.lua;/usr/local/share/lua/5.4/?.lua;/usr/local/share/lua/5.4/?/init.lua
+
+-- Add custom path
+package.path = package.path .. ";/my/lua/modules/?.lua"
+
+-- Search in current directory first
+package.path = "./?.lua;" .. package.path
+```
+
+<Note>
+The default path can be customized at compile time or via the `LUA_PATH` environment variable.
+</Note>
+
+### package.cpath
+
+The path used by the C loader when searching for C libraries. Works like `package.path` but for `.so`, `.dll`, etc.
+
+```lua
+print(package.cpath)
+-- Typical output:
+-- ./?.so;/usr/local/lib/lua/5.4/?.so;/usr/local/lib/lua/5.4/loadall.so
+
+-- Add custom C library path
+package.cpath = package.cpath .. ";/my/c/libs/?.so"
+```
+
+## Searchers
+
+### package.searchers
+
+A table containing the searcher functions used by `require`. Each searcher is called in sequence until one returns a loader function.
+
+**Default searchers:**
+1. Preload searcher (checks `package.preload`)
+2. Lua searcher (searches `package.path` for `.lua` files)
+3. C searcher (searches `package.cpath` for `.so`/`.dll` files)
+4. All-in-one searcher (tries `modname/init.lua` pattern)
+
+```lua
+-- Inspect searchers
+for i, searcher in ipairs(package.searchers) do
+    print(i, searcher)
+end
+
+-- Add custom searcher
+table.insert(package.searchers, function(modname)
+    if modname:match("^web%..*") then
+        return function()
+            -- Custom loader for web.* modules
+            return {name = modname}
+        end
+    end
+end)
+
+local web = require "web.api"
+print(web.name)  -- "web.api"
+```
+
+## C Module Loading
+
+### package.loadlib(libname, funcname)
+
+Dynamically links the host program with the C library `libname`, then calls the function `funcname` and returns the result.
+
+**Parameters:**
+- `libname`: path to C library file
+- `funcname`: name of C function to call
+
+**Returns:** 
+- function or (fail, error message, where)
+
+```lua
+-- Load C library
+local lib, err = package.loadlib("/path/to/mylib.so", "luaopen_mylib")
+if lib then
+    local module = lib()  -- Call the loader
+else
+    print("Error:", err)
+end
+```
+
+<Warning>
+`package.loadlib` is a low-level function. Most users should use `require` instead, which handles paths and caching automatically.
+</Warning>
+
+### package.searchpath(name, path [, sep [, rep]])
+
+Searches for the given `name` in the given `path`.
+
+**Parameters:**
+- `name`: module name
+- `path`: path template string
+- `sep` (optional): separator in module name (default: ".")
+- `rep` (optional): replacement in path (default: system directory separator)
+
+**Returns:** 
+- filename if found
+- (fail, error message) if not found
+
+```lua
+-- Search for Lua module
+local file = package.searchpath("mymodule", package.path)
+print(file)  -- "/path/to/mymodule.lua" or nil
+
+-- Search for C module
+local file = package.searchpath("socket.core", package.cpath)
+print(file)  -- "/path/to/socket/core.so" or nil
+
+-- Custom search
+local path = "./templates/?.html;./templates/?/index.html"
+local file = package.searchpath("home", path)
+print(file)  -- "./templates/home.html" or "./templates/home/index.html"
+```
+
+## Package Configuration
+
+### package.config
+
+A string describing the configuration for packages. It's five lines, each describing a configuration aspect:
+
+1. Directory separator (e.g., `/` or `\`)
+2. Path separator (e.g., `;`)
+3. Template substitution mark (e.g., `?`)
+4. Replacement for path separator in module names (e.g., `/` or `\`)
+5. Mark to ignore text after it in a path (e.g., `-`)
+
+```lua
+print(package.config)
+-- Unix/Linux:
+-- /
+-- ;
+-- ?
+-- /
+-- -
+
+-- Windows:
+-- \
+-- ;
+-- ?
+-- \
+-- -
+
+-- Parse config
+local config = {}
+local i = 1
+for line in package.config:gmatch("[^\n]+") do
+    config[i] = line
+    i = i + 1
+end
+
+print("Directory separator:", config[1])
+print("Path separator:", config[2])
+```
+
+## Creating Modules
+
+### Basic Module
+
+```lua
+-- mymodule.lua
+local M = {}
+
+function M.greet(name)
+    return "Hello, " .. name
+end
+
+function M.farewell(name)
+    return "Goodbye, " .. name
+end
+
+return M
+```
+
+```lua
+-- main.lua
+local mymodule = require "mymodule"
+print(mymodule.greet("Alice"))     -- "Hello, Alice"
+print(mymodule.farewell("Bob"))    -- "Goodbye, Bob"
+```
+
+### Module with Private Functions
+
+```lua
+-- calculator.lua
+local M = {}
+
+-- Private function
+local function validate(x)
+    if type(x) ~= "number" then
+        error("Expected number, got " .. type(x))
+    end
+end
+
+-- Public functions
+function M.add(a, b)
+    validate(a)
+    validate(b)
+    return a + b
+end
+
+function M.multiply(a, b)
+    validate(a)
+    validate(b)
+    return a * b
+end
+
+return M
+```
+
+### Submodules
+
+```lua
+-- mylib/init.lua
+local M = {}
+M.core = require "mylib.core"
+M.utils = require "mylib.utils"
+return M
+```
+
+```lua
+-- mylib/core.lua
+local M = {}
+function M.version() return "1.0" end
+return M
+```
+
+```lua
+-- mylib/utils.lua
+local M = {}
+function M.helper() return "helper" end
+return M
+```
+
+```lua
+-- Usage
+local mylib = require "mylib"
+print(mylib.core.version())   -- "1.0"
+print(mylib.utils.helper())   -- "helper"
+```
+
+## Common Patterns
+
+<AccordionGroup>
+  <Accordion title="Module with initialization">
+    ```lua
+    -- config.lua
+    local M = {}
+    
+    local loaded = false
+    
+    function M.init(options)
+        if loaded then
+            error("Already initialized")
+        end
+        
+        M.debug = options.debug or false
+        M.timeout = options.timeout or 30
+        loaded = true
+    end
+    
+    function M.get(key)
+        if not loaded then
+            error("Not initialized")
+        end
+        return M[key]
+    end
+    
+    return M
+    ```
+    
+    ```lua
+    local config = require "config"
+    config.init({debug = true, timeout = 60})
+    print(config.get("debug"))  -- true
+    ```
+  </Accordion>
+  
+  <Accordion title="Reload a module">
+    ```lua
+    local function reload(module_name)
+        package.loaded[module_name] = nil
+        return require(module_name)
+    end
+    
+    local m1 = require "mymodule"
+    -- ... modify mymodule.lua ...
+    local m2 = reload("mymodule")  -- fresh copy
+    ```
+  </Accordion>
+  
+  <Accordion title="Conditional module loading">
+    ```lua
+    -- Try to load optional module
+    local function try_require(module_name)
+        local ok, module = pcall(require, module_name)
+        if ok then
+            return module
+        else
+            return nil
+        end
+    end
+    
+    local json = try_require("cjson") or try_require("json")
+    if json then
+        print("JSON library loaded")
+    else
+        print("No JSON library available")
+    end
+    ```
+  </Accordion>
+  
+  <Accordion title="Module with version checking">
+    ```lua
+    -- mylib.lua
+    local M = {
+        _VERSION = "1.2.3",
+        _MAJOR = 1,
+        _MINOR = 2,
+        _PATCH = 3
+    }
+    
+    function M.require_version(major, minor)
+        if M._MAJOR < major or
+           (M._MAJOR == major and M._MINOR < minor) then
+            error(string.format(
+                "Module version %s is too old (need %d.%d+)",
+                M._VERSION, major, minor))
+        end
+    end
+    
+    return M
+    ```
+    
+    ```lua
+    local mylib = require "mylib"
+    mylib.require_version(1, 2)  -- OK
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Environment Variables
+
+<Note>
+Package paths can be configured via environment variables:
+
+**LUA_PATH** - sets `package.path`
+```bash
+export LUA_PATH="./?.lua;/my/modules/?.lua;;"
+# The ";;" includes the default path
+```
+
+**LUA_CPATH** - sets `package.cpath`
+```bash
+export LUA_CPATH="./?.so;/my/libs/?.so;;"
+```
+
+These are evaluated when Lua starts.
+</Note>
+
+## Best Practices
+
+<AccordionGroup>
+  <Accordion title="Module naming">
+    - Use lowercase names: `mymodule`, not `MyModule`
+    - Use dots for hierarchy: `myapp.database.mysql`
+    - Avoid dashes (use underscores): `my_module` not `my-module`
+    - Be consistent with file system structure
+  </Accordion>
+  
+  <Accordion title="Module structure">
+    ```lua
+    -- Good module structure
+    local M = {}  -- Module table
+    
+    -- Private state
+    local private_var = "secret"
+    
+    -- Private functions
+    local function helper()
+        -- ...
+    end
+    
+    -- Public API
+    function M.public_function()
+        return helper()
+    end
+    
+    -- Metadata
+    M._VERSION = "1.0.0"
+    M._NAME = "mymodule"
+    
+    return M
+    ```
+  </Accordion>
+  
+  <Accordion title="Avoid global pollution">
+    ```lua
+    -- BAD: creates globals
+    function greet(name)
+        return "Hello, " .. name
+    end
+    
+    -- GOOD: local to module
+    local M = {}
+    function M.greet(name)
+        return "Hello, " .. name
+    end
+    return M
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Reference
+
+Source: `loadlib.c`

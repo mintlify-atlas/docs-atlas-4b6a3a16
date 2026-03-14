@@ -1,0 +1,280 @@
+---
+title: Installation
+description: Learn how to install Lua by building from source
+---
+
+Lua is designed to be simple, small, and portable. The recommended way to install Lua is to build it from source, which takes just a few minutes on most Unix-like systems.
+
+## Prerequisites
+
+Before building Lua, ensure you have the following tools installed:
+
+- A C compiler (GCC or Clang recommended)
+- Make
+- Standard C library and headers
+
+<CodeGroup>
+```bash Ubuntu/Debian
+sudo apt update
+sudo apt install build-essential libreadline-dev
+```
+
+```bash macOS
+# Install Xcode Command Line Tools
+xcode-select --install
+
+# Or use Homebrew
+brew install readline
+```
+
+```bash Fedora/RHEL
+sudo dnf install gcc make readline-devel
+```
+</CodeGroup>
+
+## Building from Source
+
+<Steps>
+  <Step title="Get the source code">
+    Clone the Lua repository or download the source code:
+    
+    ```bash
+    git clone https://github.com/lua/lua.git
+    cd lua
+    ```
+    
+    Alternatively, download an official release from [lua.org](https://www.lua.org/download.html).
+  </Step>
+
+  <Step title="Configure build settings">
+    Open the `makefile` and review the build settings. The default configuration uses:
+    
+    - **Compiler**: `gcc`
+    - **C Standard**: C99
+    - **Optimization**: `-O2`
+    - **Platform**: Linux/POSIX features enabled
+    
+    Key configuration options in the makefile (lines 68-76):
+    
+    ```makefile
+    # To enable Linux goodies, -DLUA_USE_LINUX
+    # For C89, "-std=c89 -DLUA_USE_C89"
+    # Note that Linux/Posix options are not compatible with C89
+    MYCFLAGS= $(LOCAL) -std=c99 -DLUA_USE_LINUX
+    MYLDFLAGS= -Wl,-E
+    MYLIBS= -ldl
+    
+    CC= gcc
+    CFLAGS= -Wall -O2 $(MYCFLAGS) -fno-stack-protector -fno-common -march=native
+    ```
+    
+    <Info>
+    For macOS, change `-DLUA_USE_LINUX` to `-DLUA_USE_MACOSX` or `-DLUA_USE_POSIX`.
+    </Info>
+  </Step>
+
+  <Step title="Build Lua">
+    Compile Lua with a single command:
+    
+    ```bash
+    make all
+    ```
+    
+    This builds:
+    - `liblua.a` - The Lua library (located at line 92 in makefile)
+    - `lua` - The standalone Lua interpreter (line 100 in makefile)
+    
+    The build process compiles the core Lua engine, auxiliary library, and standard libraries into `liblua.a`, then links it with `lua.c` to create the interpreter.
+  </Step>
+
+  <Step title="Install (optional)">
+    To make Lua available system-wide, copy the binaries to a directory in your PATH:
+    
+    ```bash
+    # Copy interpreter
+    sudo cp lua /usr/local/bin/
+    
+    # Copy library and headers (if embedding Lua)
+    sudo cp liblua.a /usr/local/lib/
+    sudo cp lua.h luaconf.h lualib.h lauxlib.h /usr/local/include/
+    ```
+  </Step>
+</Steps>
+
+## Platform-Specific Notes
+
+<Tabs>
+  <Tab title="Linux">
+    The default makefile is configured for Linux. Build with:
+    
+    ```bash
+    make all
+    ```
+    
+    The build uses `-DLUA_USE_LINUX` which enables:
+    - POSIX APIs
+    - Dynamic library loading (`dlopen`)
+    - Readline support for the interactive prompt
+  </Tab>
+
+  <Tab title="macOS">
+    For macOS, modify the `MYCFLAGS` in the makefile:
+    
+    ```makefile
+    MYCFLAGS= $(LOCAL) -std=c99 -DLUA_USE_MACOSX
+    ```
+    
+    Or use the POSIX configuration:
+    
+    ```makefile
+    MYCFLAGS= $(LOCAL) -std=c99 -DLUA_USE_POSIX
+    ```
+    
+    Then build normally:
+    
+    ```bash
+    make all
+    ```
+  </Tab>
+
+  <Tab title="Windows">
+    For Windows, you have several options:
+    
+    **Option 1: MinGW**
+    ```bash
+    # Use the generic target
+    make MYCFLAGS="-std=c99"
+    ```
+    
+    **Option 2: Visual Studio**
+    
+    Create a new project and add all `.c` files from the source directory. Define `LUA_BUILD_AS_DLL` if building a DLL.
+    
+    **Option 3: WSL**
+    
+    Use Windows Subsystem for Linux and follow the Linux instructions.
+    
+    <Warning>
+    On Windows, you may need to remove `-ldl` from `MYLIBS` in the makefile if dynamic loading is not available.
+    </Warning>
+  </Tab>
+
+  <Tab title="BSD/Other Unix">
+    For BSD systems or generic Unix:
+    
+    ```makefile
+    MYCFLAGS= $(LOCAL) -std=c99 -DLUA_USE_POSIX
+    MYLIBS= -lm
+    ```
+    
+    Remove `-ldl` from `MYLIBS` if your system doesn't support it.
+  </Tab>
+</Tabs>
+
+## Verify Installation
+
+After building, verify that Lua works correctly:
+
+```bash
+# Check version
+./lua -v
+```
+
+You should see output similar to:
+```
+Lua 5.5.1  Copyright (C) 1994-2026 Lua.org, PUC-Rio
+```
+
+Try the interactive REPL:
+
+```bash
+./lua
+```
+
+```lua
+> print("Hello, Lua!")
+Hello, Lua!
+> = 2 + 2
+4
+> os.exit()
+```
+
+## Build Targets
+
+The makefile provides several useful targets:
+
+| Target | Description |
+|--------|-------------|
+| `make all` | Build the library and interpreter (default) |
+| `make o` | Compile all object files |
+| `make a` | Build only the library (`liblua.a`) |
+| `make clean` | Remove all compiled files |
+| `make echo` | Display build configuration |
+
+<Info>
+Run `make echo` to see the exact compiler flags and settings being used.
+</Info>
+
+## Customization Options
+
+Advanced users can customize the build by defining macros:
+
+```makefile
+# Enable all internal assertions (for debugging)
+LOCAL = -DLUAI_ASSERT
+
+# Force stack reallocation tests
+LOCAL = -DHARDSTACKTESTS
+
+# Enable garbage collection stress testing
+LOCAL = -DHARDMEMTESTS
+```
+
+See lines 44-54 in the makefile for more testing and debugging options.
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Error: readline/readline.h: No such file or directory">
+    Install the readline development library:
+    
+    ```bash
+    # Ubuntu/Debian
+    sudo apt install libreadline-dev
+    
+    # macOS
+    brew install readline
+    ```
+    
+    Or disable readline by removing `-DLUA_USE_READLINE` from `MYCFLAGS`.
+  </Accordion>
+
+  <Accordion title="Error: undefined reference to 'dlopen'">
+    Your system may not have dynamic loading support. Remove `-ldl` from `MYLIBS` in the makefile:
+    
+    ```makefile
+    MYLIBS=
+    ```
+  </Accordion>
+
+  <Accordion title="Error: 'lua_State' undeclared">
+    Make sure you're including the correct headers when embedding Lua:
+    
+    ```c
+    #include "lua.h"
+    #include "lualib.h"
+    #include "lauxlib.h"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart Guide" icon="rocket" href="/quickstart">
+    Write your first Lua program and learn the basics
+  </Card>
+  <Card title="Embedding Lua" icon="code" href="/embedding/overview">
+    Learn how to embed Lua in C/C++ applications
+  </Card>
+</CardGroup>

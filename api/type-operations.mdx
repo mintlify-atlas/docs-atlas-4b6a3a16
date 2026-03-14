@@ -1,0 +1,498 @@
+---
+title: Type Operations
+description: Functions for type checking and type conversion
+---
+
+Lua's C API provides functions to check types and convert values between Lua and C representations.
+
+## Type Constants
+
+```c
+#define LUA_TNONE          (-1)
+#define LUA_TNIL           0
+#define LUA_TBOOLEAN       1
+#define LUA_TLIGHTUSERDATA 2
+#define LUA_TNUMBER        3
+#define LUA_TSTRING        4
+#define LUA_TTABLE         5
+#define LUA_TFUNCTION      6
+#define LUA_TUSERDATA      7
+#define LUA_TTHREAD        8
+```
+
+## lua_type
+
+Returns the type of the value at the given index.
+
+```c
+int lua_type(lua_State *L, int idx);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  Stack index of the value to check.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  One of the type constants (`LUA_TNIL`, `LUA_TNUMBER`, etc.), or `LUA_TNONE` for invalid indices.
+</ResponseField>
+
+### Example
+
+```c
+lua_pushnil(L);
+lua_pushnumber(L, 42);
+lua_pushstring(L, "hello");
+
+printf("Type at 1: %d (LUA_TNIL=%d)\n", lua_type(L, 1), LUA_TNIL);
+printf("Type at 2: %d (LUA_TNUMBER=%d)\n", lua_type(L, 2), LUA_TNUMBER);
+printf("Type at 3: %d (LUA_TSTRING=%d)\n", lua_type(L, 3), LUA_TSTRING);
+printf("Type at 99: %d (LUA_TNONE=%d)\n", lua_type(L, 99), LUA_TNONE);
+```
+
+---
+
+## lua_typename
+
+Returns the name of a type.
+
+```c
+const char *lua_typename(lua_State *L, int tp);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="tp" type="int" required>
+  A type constant (e.g., `LUA_TNIL`, `LUA_TNUMBER`).
+</ParamField>
+
+<ResponseField name="return" type="const char*">
+  A string with the type name: "nil", "number", "string", "table", "function", "userdata", "thread", "boolean", or "no value" for `LUA_TNONE`.
+</ResponseField>
+
+### Example
+
+```c
+lua_pushnumber(L, 3.14);
+
+int type = lua_type(L, -1);
+const char *typename = lua_typename(L, type);
+
+printf("Value is a %s\n", typename);  // "Value is a number"
+```
+
+---
+
+## Type Check Functions
+
+### lua_isnumber
+
+Checks if a value can be converted to a number.
+
+```c
+int lua_isnumber(lua_State *L, int idx);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  Stack index to check.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  1 if the value is a number or a string convertible to a number, 0 otherwise.
+</ResponseField>
+
+### lua_isstring
+
+Checks if a value is a string or number (numbers are convertible to strings).
+
+```c
+int lua_isstring(lua_State *L, int idx);
+```
+
+<ResponseField name="return" type="int">
+  1 if the value is a string or a number, 0 otherwise.
+</ResponseField>
+
+### lua_iscfunction
+
+Checks if a value is a C function.
+
+```c
+int lua_iscfunction(lua_State *L, int idx);
+```
+
+<ResponseField name="return" type="int">
+  1 if the value is a C function (either a light C function or a C closure), 0 otherwise.
+</ResponseField>
+
+### lua_isinteger
+
+Checks if a value is an integer.
+
+```c
+int lua_isinteger(lua_State *L, int idx);
+```
+
+<ResponseField name="return" type="int">
+  1 if the value is an integer (not a float), 0 otherwise.
+</ResponseField>
+
+### lua_isuserdata
+
+Checks if a value is userdata (full or light).
+
+```c
+int lua_isuserdata(lua_State *L, int idx);
+```
+
+<ResponseField name="return" type="int">
+  1 if the value is either full userdata or light userdata, 0 otherwise.
+</ResponseField>
+
+### Example
+
+```c
+lua_pushnumber(L, 42);
+lua_pushstring(L, "100");
+lua_pushcfunction(L, my_c_func);
+
+printf("Is number: %d\n", lua_isnumber(L, 1));      // 1
+printf("Is number: %d\n", lua_isnumber(L, 2));      // 1 (string "100")
+printf("Is integer: %d\n", lua_isinteger(L, 1));    // 1
+printf("Is string: %d\n", lua_isstring(L, 1));      // 1 (numbers are)
+printf("Is string: %d\n", lua_isstring(L, 2));      // 1
+printf("Is C function: %d\n", lua_iscfunction(L, 3)); // 1
+```
+
+---
+
+## Type Conversion Functions
+
+### lua_tonumberx
+
+Converts a value to a Lua number.
+
+```c
+lua_Number lua_tonumberx(lua_State *L, int idx, int *isnum);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  Stack index of the value to convert.
+</ParamField>
+
+<ParamField path="isnum" type="int*">
+  Output parameter: set to 1 if conversion succeeded, 0 otherwise. Can be NULL.
+</ParamField>
+
+<ResponseField name="return" type="lua_Number">
+  The converted number, or 0 if the conversion fails.
+</ResponseField>
+
+<Note>
+The macro `lua_tonumber(L, i)` is equivalent to `lua_tonumberx(L, i, NULL)`.
+</Note>
+
+### lua_tointegerx
+
+Converts a value to a Lua integer.
+
+```c
+lua_Integer lua_tointegerx(lua_State *L, int idx, int *isnum);
+```
+
+<ParamField path="isnum" type="int*">
+  Output parameter: set to 1 if conversion succeeded, 0 otherwise. Can be NULL.
+</ParamField>
+
+<ResponseField name="return" type="lua_Integer">
+  The converted integer, or 0 if the conversion fails.
+</ResponseField>
+
+### Example
+
+```c
+lua_pushstring(L, "42.5");
+lua_pushstring(L, "not a number");
+
+int isnum;
+lua_Number n = lua_tonumberx(L, 1, &isnum);
+if (isnum) {
+    printf("Converted to number: %f\n", n);  // 42.5
+}
+
+lua_Integer i = lua_tointegerx(L, 1, &isnum);
+if (isnum) {
+    printf("Converted to integer: %lld\n", (long long)i);  // 42
+}
+
+lua_Number n2 = lua_tonumberx(L, 2, &isnum);
+if (!isnum) {
+    printf("Failed to convert\n");
+}
+```
+
+---
+
+### lua_toboolean
+
+Converts a value to a boolean.
+
+```c
+int lua_toboolean(lua_State *L, int idx);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  Stack index of the value to convert.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  0 if the value is `false` or `nil`, 1 otherwise (following Lua's rules of falsehood).
+</ResponseField>
+
+### Example
+
+```c
+lua_pushnil(L);
+lua_pushboolean(L, 0);
+lua_pushboolean(L, 1);
+lua_pushnumber(L, 0);
+lua_pushstring(L, "");
+
+printf("nil: %d\n", lua_toboolean(L, 1));      // 0 (false)
+printf("false: %d\n", lua_toboolean(L, 2));    // 0 (false)
+printf("true: %d\n", lua_toboolean(L, 3));     // 1 (true)
+printf("0: %d\n", lua_toboolean(L, 4));        // 1 (true in Lua!)
+printf("\"\": %d\n", lua_toboolean(L, 5));    // 1 (true in Lua!)
+```
+
+---
+
+### lua_tolstring
+
+Converts a value to a C string.
+
+```c
+const char *lua_tolstring(lua_State *L, int idx, size_t *len);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  Stack index of the value to convert.
+</ParamField>
+
+<ParamField path="len" type="size_t*">
+  Output parameter: receives the string length. Can be NULL.
+</ParamField>
+
+<ResponseField name="return" type="const char*">
+  Pointer to the string, or NULL if the value is not a string or number. The string is zero-terminated and may contain embedded zeros (check length).
+</ResponseField>
+
+<Warning>
+The returned pointer is valid only while the value is on the stack. Popping the value invalidates the pointer.
+If the value is a number, this function converts it to a string and changes the actual value on the stack.
+</Warning>
+
+### Example
+
+```c
+lua_pushstring(L, "hello\0world");  // String with embedded zero
+
+size_t len;
+const char *str = lua_tolstring(L, -1, &len);
+
+printf("String: %s\n", str);           // "hello" (stops at \0)
+printf("Length: %zu\n", len);          // 11 (actual length)
+printf("Full string: ");
+for (size_t i = 0; i < len; i++) {
+    printf("%c", str[i]);
+}
+printf("\n");  // "hello\0world"
+
+// Number to string conversion
+lua_pushnumber(L, 3.14);
+str = lua_tolstring(L, -1, &len);
+printf("Number as string: %s\n", str);  // "3.14"
+```
+
+---
+
+### lua_rawlen
+
+Returns the raw length of a value.
+
+```c
+lua_Unsigned lua_rawlen(lua_State *L, int idx);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  Stack index of the value.
+</ParamField>
+
+<ResponseField name="return" type="lua_Unsigned">
+  For strings: the string length. For tables: the array part size. For userdata: the memory block size. For other types: 0.
+</ResponseField>
+
+<Note>
+This function returns the raw length without calling `__len` metamethods. It's equivalent to the `#` operator's behavior for strings and tables without metamethods.
+</Note>
+
+### Example
+
+```c
+lua_pushstring(L, "hello");
+printf("String length: %u\n", (unsigned)lua_rawlen(L, -1));  // 5
+
+lua_createtable(L, 3, 0);
+lua_pushnumber(L, 10);
+lua_rawseti(L, -2, 1);
+lua_pushnumber(L, 20);
+lua_rawseti(L, -2, 2);
+printf("Table length: %u\n", (unsigned)lua_rawlen(L, -1));  // 2
+
+void *ud = lua_newuserdata(L, 100);
+printf("Userdata size: %u\n", (unsigned)lua_rawlen(L, -1));  // 100
+```
+
+---
+
+### lua_tocfunction
+
+Converts a value to a C function.
+
+```c
+lua_CFunction lua_tocfunction(lua_State *L, int idx);
+```
+
+<ResponseField name="return" type="lua_CFunction">
+  The C function pointer, or NULL if the value is not a C function.
+</ResponseField>
+
+### lua_touserdata
+
+Converts a value to a generic userdata pointer.
+
+```c
+void *lua_touserdata(lua_State *L, int idx);
+```
+
+<ResponseField name="return" type="void*">
+  For full userdata: pointer to the memory block. For light userdata: the pointer value. For other types: NULL.
+</ResponseField>
+
+### lua_tothread
+
+Converts a value to a thread (coroutine).
+
+```c
+lua_State *lua_tothread(lua_State *L, int idx);
+```
+
+<ResponseField name="return" type="lua_State*">
+  The thread (lua_State*), or NULL if the value is not a thread.
+</ResponseField>
+
+### lua_topointer
+
+Converts a value to a generic pointer (for debugging/logging).
+
+```c
+const void *lua_topointer(lua_State *L, int idx);
+```
+
+<ResponseField name="return" type="const void*">
+  A unique pointer representing the value. Different objects have different pointers. This is mainly for debugging and should not be dereferenced.
+</ResponseField>
+
+### Example
+
+```c
+static int my_func(lua_State *L) {
+    return 0;
+}
+
+lua_pushcfunction(L, my_func);
+lua_CFunction f = lua_tocfunction(L, -1);
+printf("Got C function: %p\n", (void*)f);
+
+void *ud = lua_newuserdata(L, 64);
+void *ptr = lua_touserdata(L, -1);
+printf("Userdata at: %p\n", ptr);
+
+lua_State *co = lua_newthread(L);
+lua_State *thread = lua_tothread(L, -1);
+printf("Thread: %p, Retrieved: %p\n", (void*)co, (void*)thread);
+
+lua_newtable(L);
+const void *p = lua_topointer(L, -1);
+printf("Table identity: %p\n", p);
+```
+
+## Type Checking Patterns
+
+### Robust Type Validation
+
+```c
+int validate_arguments(lua_State *L) {
+    // Expecting: number, string, table
+    if (lua_gettop(L) != 3) {
+        return luaL_error(L, "expected 3 arguments");
+    }
+    
+    if (!lua_isnumber(L, 1)) {
+        return luaL_error(L, "argument 1 must be a number");
+    }
+    
+    if (!lua_isstring(L, 2)) {
+        return luaL_error(L, "argument 2 must be a string");
+    }
+    
+    if (lua_type(L, 3) != LUA_TTABLE) {
+        return luaL_error(L, "argument 3 must be a table");
+    }
+    
+    // All checks passed
+    return 1;
+}
+```
+
+### Safe Conversion with Error Checking
+
+```c
+void safe_conversion_example(lua_State *L) {
+    lua_pushstring(L, "42.5");
+    
+    int isnum;
+    lua_Number n = lua_tonumberx(L, -1, &isnum);
+    
+    if (isnum) {
+        printf("Successfully converted: %f\n", n);
+    } else {
+        fprintf(stderr, "Conversion failed!\n");
+    }
+}
+```

@@ -1,0 +1,456 @@
+---
+title: Math Library
+description: Mathematical functions and constants
+---
+
+The math library provides standard mathematical functions and constants. All functions are in the `math` module.
+
+## Constants
+
+### math.pi
+
+The value of π (pi).
+
+```lua
+print(math.pi)  -- 3.1415926535898
+
+local circumference = 2 * math.pi * radius
+local area = math.pi * radius^2
+```
+
+### math.huge
+
+A value larger than any other numeric value (positive infinity).
+
+```lua
+print(math.huge)          -- inf
+print(math.huge > 1e308)  -- true
+print(1 / 0 == math.huge) -- true
+print(-math.huge)         -- -inf
+```
+
+### math.maxinteger
+
+The maximum value for an integer.
+
+```lua
+print(math.maxinteger)  -- 9223372036854775807 (on 64-bit)
+print(math.maxinteger + 1)  -- wraps to mininteger
+```
+
+### math.mininteger
+
+The minimum value for an integer.
+
+```lua
+print(math.mininteger)  -- -9223372036854775808 (on 64-bit)
+print(math.mininteger - 1)  -- wraps to maxinteger
+```
+
+## Basic Operations
+
+### math.abs(x)
+
+Returns the absolute value of `x`.
+
+```lua
+print(math.abs(-5))     -- 5
+print(math.abs(3.14))   -- 3.14
+print(math.abs(-2.5))   -- 2.5
+print(math.abs(0))      -- 0
+```
+
+### math.ceil(x)
+
+Returns the smallest integer greater than or equal to `x`.
+
+```lua
+print(math.ceil(3.2))   -- 4
+print(math.ceil(3.8))   -- 4
+print(math.ceil(-2.3))  -- -2
+print(math.ceil(5))     -- 5
+```
+
+### math.floor(x)
+
+Returns the largest integer less than or equal to `x`.
+
+```lua
+print(math.floor(3.2))   -- 3
+print(math.floor(3.8))   -- 3
+print(math.floor(-2.3))  -- -3
+print(math.floor(5))     -- 5
+```
+
+### math.max(x, ...)
+
+Returns the maximum value among its arguments.
+
+```lua
+print(math.max(1, 2, 3))           -- 3
+print(math.max(-5, 0, 5))          -- 5
+print(math.max(1.5, 1.4, 1.6))     -- 1.6
+print(math.max(1))                 -- 1
+```
+
+### math.min(x, ...)
+
+Returns the minimum value among its arguments.
+
+```lua
+print(math.min(1, 2, 3))           -- 1
+print(math.min(-5, 0, 5))          -- -5
+print(math.min(1.5, 1.4, 1.6))     -- 1.4
+```
+
+## Rounding and Division
+
+### math.modf(x)
+
+Returns the integer part and the fractional part of `x`.
+
+**Returns:** integer part, fractional part
+
+```lua
+local int, frac = math.modf(3.75)
+print(int, frac)   -- 3    0.75
+
+int, frac = math.modf(-2.5)
+print(int, frac)   -- -2   -0.5
+
+int, frac = math.modf(5)
+print(int, frac)   -- 5    0.0
+```
+
+### math.fmod(x, y)
+
+Returns the remainder of the division of `x` by `y` that rounds toward zero.
+
+```lua
+print(math.fmod(10, 3))     -- 1
+print(math.fmod(-10, 3))    -- -1
+print(math.fmod(10, -3))    -- 1
+print(math.fmod(5.5, 2))    -- 1.5
+```
+
+<Note>
+`math.fmod` differs from the `%` operator for negative numbers. `%` rounds toward negative infinity, while `fmod` rounds toward zero.
+</Note>
+
+## Power and Roots
+
+### math.sqrt(x)
+
+Returns the square root of `x`.
+
+```lua
+print(math.sqrt(16))    -- 4.0
+print(math.sqrt(2))     -- 1.4142135623731
+print(math.sqrt(0))     -- 0.0
+```
+
+### math.exp(x)
+
+Returns e^x (where e is the base of natural logarithms).
+
+```lua
+print(math.exp(0))      -- 1.0
+print(math.exp(1))      -- 2.718281828459 (e)
+print(math.exp(2))      -- 7.3890560989307
+```
+
+### math.log(x [, base])
+
+Returns the logarithm of `x` in the given base. Default base is e (natural logarithm).
+
+```lua
+print(math.log(math.exp(1)))  -- 1.0 (ln(e))
+print(math.log(10))           -- 2.302585092994
+print(math.log(100, 10))      -- 2.0 (log base 10)
+print(math.log(8, 2))         -- 3.0 (log base 2)
+```
+
+## Trigonometric Functions
+
+All trigonometric functions work in **radians**.
+
+### math.sin(x)
+
+Returns the sine of `x`.
+
+```lua
+print(math.sin(0))              -- 0.0
+print(math.sin(math.pi / 2))    -- 1.0
+print(math.sin(math.pi))        -- 0.0 (approx)
+```
+
+### math.cos(x)
+
+Returns the cosine of `x`.
+
+```lua
+print(math.cos(0))              -- 1.0
+print(math.cos(math.pi / 2))    -- 0.0 (approx)
+print(math.cos(math.pi))        -- -1.0
+```
+
+### math.tan(x)
+
+Returns the tangent of `x`.
+
+```lua
+print(math.tan(0))              -- 0.0
+print(math.tan(math.pi / 4))    -- 1.0 (approx)
+```
+
+### math.asin(x)
+
+Returns the arc sine of `x` (in radians).
+
+```lua
+print(math.asin(0))     -- 0.0
+print(math.asin(1))     -- 1.5707963267949 (π/2)
+print(math.asin(0.5))   -- 0.52359877559830
+```
+
+### math.acos(x)
+
+Returns the arc cosine of `x` (in radians).
+
+```lua
+print(math.acos(1))     -- 0.0
+print(math.acos(0))     -- 1.5707963267949 (π/2)
+print(math.acos(-1))    -- 3.1415926535898 (π)
+```
+
+### math.atan(y [, x])
+
+Returns the arc tangent of `y/x` (in radians), using the signs of both arguments to find the quadrant.
+
+```lua
+print(math.atan(0))         -- 0.0
+print(math.atan(1))         -- 0.78539816339745 (π/4)
+
+-- Two-argument form (atan2)
+print(math.atan(1, 1))      -- 0.78539816339745 (45°)
+print(math.atan(1, -1))     -- 2.3561944901923 (135°)
+print(math.atan(-1, -1))    -- -2.3561944901923 (-135°)
+```
+
+## Angle Conversion
+
+### math.deg(x)
+
+Converts angle `x` from radians to degrees.
+
+```lua
+print(math.deg(math.pi))        -- 180.0
+print(math.deg(math.pi / 2))    -- 90.0
+print(math.deg(0))              -- 0.0
+```
+
+### math.rad(x)
+
+Converts angle `x` from degrees to radians.
+
+```lua
+print(math.rad(180))    -- 3.1415926535898 (π)
+print(math.rad(90))     -- 1.5707963267949 (π/2)
+print(math.rad(0))      -- 0.0
+```
+
+## Type Checking and Conversion
+
+### math.type(x)
+
+Returns "integer" if `x` is an integer, "float" if it is a float, or **fail** if `x` is not a number.
+
+```lua
+print(math.type(3))         -- "integer"
+print(math.type(3.0))       -- "float"
+print(math.type(3.14))      -- "float"
+print(math.type("hello"))   -- fail
+```
+
+### math.tointeger(x)
+
+Converts `x` to an integer if possible, otherwise returns **fail**.
+
+```lua
+print(math.tointeger(3.0))      -- 3
+print(math.tointeger(3.5))      -- fail
+print(math.tointeger("42"))     -- 42
+print(math.tointeger("3.5"))    -- fail
+```
+
+## Advanced Functions
+
+### math.frexp(x)
+
+Returns `m` and `e` such that `x = m * 2^e`, where `e` is an integer and `m` is in the range [0.5, 1).
+
+**Returns:** mantissa, exponent
+
+```lua
+local m, e = math.frexp(8)
+print(m, e)  -- 0.5    4  (because 8 = 0.5 * 2^4)
+
+m, e = math.frexp(5)
+print(m, e)  -- 0.625  3  (because 5 = 0.625 * 2^3)
+```
+
+### math.ldexp(m, e)
+
+Returns `m * 2^e` (the inverse of `frexp`).
+
+```lua
+print(math.ldexp(0.5, 4))   -- 8.0
+print(math.ldexp(0.625, 3)) -- 5.0
+print(math.ldexp(1, 10))    -- 1024.0
+```
+
+### math.ult(m, n)
+
+Returns true if integer `m` is below integer `n` when compared as unsigned integers.
+
+```lua
+print(math.ult(2, 3))       -- true
+print(math.ult(-1, 1))      -- false (unsigned: -1 is very large)
+```
+
+## Random Numbers
+
+### math.random([m [, n]])
+
+Generates pseudo-random numbers.
+
+**Forms:**
+- `math.random()`: returns float in [0, 1)
+- `math.random(n)`: returns integer in [1, n]
+- `math.random(m, n)`: returns integer in [m, n]
+- `math.random(0)`: returns random integer over full range
+
+```lua
+-- Random float [0, 1)
+local f = math.random()
+print(f)  -- e.g., 0.48273
+
+-- Random integer [1, 100]
+local n = math.random(100)
+print(n)  -- e.g., 42
+
+-- Random integer [10, 20]
+local n = math.random(10, 20)
+print(n)  -- e.g., 15
+
+-- Full random integer
+local n = math.random(0)
+print(n)  -- any integer value
+```
+
+### math.randomseed([x [, y]])
+
+Sets the seed for the pseudo-random generator. When called without arguments, uses a "random" seed.
+
+**Returns:** the two seed components used
+
+```lua
+-- Set specific seed
+math.randomseed(12345)
+print(math.random())  -- Always same sequence
+
+-- Use "random" seed
+math.randomseed()
+print(math.random())  -- Different each run
+
+-- Two-component seed
+local s1, s2 = math.randomseed(100, 200)
+print(s1, s2)  -- 100  200
+```
+
+<Note>
+Lua uses the **xoshiro256\*\*** algorithm for random number generation, which provides high-quality randomness.
+</Note>
+
+## Common Patterns
+
+<AccordionGroup>
+  <Accordion title="Clamping values">
+    ```lua
+    local function clamp(value, min, max)
+        return math.max(min, math.min(max, value))
+    end
+    
+    print(clamp(5, 0, 10))   -- 5
+    print(clamp(-5, 0, 10))  -- 0
+    print(clamp(15, 0, 10))  -- 10
+    ```
+  </Accordion>
+  
+  <Accordion title="Linear interpolation">
+    ```lua
+    local function lerp(a, b, t)
+        return a + (b - a) * t
+    end
+    
+    print(lerp(0, 100, 0.5))   -- 50
+    print(lerp(0, 100, 0.25))  -- 25
+    print(lerp(10, 20, 0.75))  -- 17.5
+    ```
+  </Accordion>
+  
+  <Accordion title="Distance between points">
+    ```lua
+    local function distance(x1, y1, x2, y2)
+        local dx = x2 - x1
+        local dy = y2 - y1
+        return math.sqrt(dx*dx + dy*dy)
+    end
+    
+    print(distance(0, 0, 3, 4))  -- 5.0
+    print(distance(1, 1, 4, 5))  -- 5.0
+    ```
+  </Accordion>
+  
+  <Accordion title="Angle between points">
+    ```lua
+    local function angle(x1, y1, x2, y2)
+        return math.atan(y2 - y1, x2 - x1)
+    end
+    
+    local rad = angle(0, 0, 1, 1)
+    print(math.deg(rad))  -- 45.0
+    ```
+  </Accordion>
+  
+  <Accordion title="Random choice from array">
+    ```lua
+    local function choice(array)
+        return array[math.random(#array)]
+    end
+    
+    local fruits = {"apple", "banana", "cherry"}
+    print(choice(fruits))  -- random fruit
+    ```
+  </Accordion>
+  
+  <Accordion title="Shuffle array">
+    ```lua
+    local function shuffle(array)
+        for i = #array, 2, -1 do
+            local j = math.random(i)
+            array[i], array[j] = array[j], array[i]
+        end
+        return array
+    end
+    
+    local deck = {1, 2, 3, 4, 5}
+    shuffle(deck)
+    print(table.concat(deck, ", "))
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Reference
+
+Source: `lmathlib.c` (lines 706-764)

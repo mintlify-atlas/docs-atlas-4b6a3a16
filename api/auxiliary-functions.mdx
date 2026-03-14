@@ -1,0 +1,908 @@
+---
+title: Auxiliary Functions
+description: Type checking, error handling, and utility functions in Lua's auxiliary library
+---
+
+The auxiliary library provides a comprehensive set of functions for common operations when writing C code that interfaces with Lua.
+
+## Type Checking Functions
+
+These functions check that function arguments have the expected type, raising an error if they don't.
+
+### luaL_checkinteger
+
+Checks whether the function argument at index `arg` is an integer and returns it.
+
+```c
+lua_Integer luaL_checkinteger(lua_State *L, int arg);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The stack index of the argument to check (1-based for function arguments)
+</ParamField>
+
+<ResponseField name="Returns" type="lua_Integer">
+  The integer value at the given index. If the value is not an integer or a number convertible to integer, raises an error.
+</ResponseField>
+
+```c
+static int my_function(lua_State *L) {
+    lua_Integer count = luaL_checkinteger(L, 1);
+    printf("Count: %lld\n", (long long)count);
+    return 0;
+}
+```
+
+### luaL_checknumber
+
+Checks whether the function argument at index `arg` is a number and returns it.
+
+```c
+lua_Number luaL_checknumber(lua_State *L, int arg);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The stack index of the argument to check
+</ParamField>
+
+<ResponseField name="Returns" type="lua_Number">
+  The numeric value at the given index. If the value is not a number, raises an error.
+</ResponseField>
+
+```c
+static int calculate_area(lua_State *L) {
+    lua_Number radius = luaL_checknumber(L, 1);
+    lua_Number area = 3.14159 * radius * radius;
+    lua_pushnumber(L, area);
+    return 1;
+}
+```
+
+### luaL_checkstring / luaL_checklstring
+
+Checks whether the function argument at index `arg` is a string and returns it.
+
+```c
+const char *luaL_checklstring(lua_State *L, int arg, size_t *len);
+#define luaL_checkstring(L,n) (luaL_checklstring(L, (n), NULL))
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The stack index of the argument to check
+</ParamField>
+
+<ParamField path="len" type="size_t *">
+  Optional pointer to receive the string length (can be NULL)
+</ParamField>
+
+<ResponseField name="Returns" type="const char *">
+  A pointer to the string. If the value is not a string, raises an error.
+</ResponseField>
+
+```c
+static int greet(lua_State *L) {
+    size_t len;
+    const char *name = luaL_checklstring(L, 1, &len);
+    printf("Hello, %s! (length: %zu)\n", name, len);
+    return 0;
+}
+
+// Using the macro version
+static int greet_simple(lua_State *L) {
+    const char *name = luaL_checkstring(L, 1);
+    printf("Hello, %s!\n", name);
+    return 0;
+}
+```
+
+<Warning>
+The returned string pointer is only valid as long as the value remains on the stack. Don't pop the value before you're done using the string.
+</Warning>
+
+### luaL_checktype
+
+Checks whether the function argument at index `arg` has the type `t`.
+
+```c
+void luaL_checktype(lua_State *L, int arg, int t);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The stack index of the argument to check
+</ParamField>
+
+<ParamField path="t" type="int" required>
+  The expected type (e.g., LUA_TTABLE, LUA_TFUNCTION, LUA_TNUMBER)
+</ParamField>
+
+```c
+static int process_table(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    // Now we know argument 1 is a table
+    lua_len(L, 1);
+    lua_Integer len = lua_tointeger(L, -1);
+    lua_pop(L, 1);
+    printf("Table has %lld elements\n", (long long)len);
+    return 0;
+}
+```
+
+### luaL_checkany
+
+Checks whether the function has an argument of any type at position `arg`.
+
+```c
+void luaL_checkany(lua_State *L, int arg);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The stack index to check
+</ParamField>
+
+```c
+static int print_anything(lua_State *L) {
+    luaL_checkany(L, 1);  // Ensures at least one argument
+    const char *str = luaL_tolstring(L, 1, NULL);
+    printf("Value: %s\n", str);
+    lua_pop(L, 1);  // Pop the string created by luaL_tolstring
+    return 0;
+}
+```
+
+### luaL_checkudata
+
+Checks whether the function argument at index `ud` is a userdata of the type `tname`.
+
+```c
+void *luaL_checkudata(lua_State *L, int ud, const char *tname);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="ud" type="int" required>
+  The stack index of the userdata to check
+</ParamField>
+
+<ParamField path="tname" type="const char *" required>
+  The name of the metatable registered for this userdata type
+</ParamField>
+
+<ResponseField name="Returns" type="void *">
+  A pointer to the userdata memory block. Raises an error if the value is not a userdata or has the wrong metatable.
+</ResponseField>
+
+```c
+typedef struct MyObject {
+    int value;
+    char name[64];
+} MyObject;
+
+static int myobject_setvalue(lua_State *L) {
+    MyObject *obj = (MyObject *)luaL_checkudata(L, 1, "MyObject");
+    lua_Integer val = luaL_checkinteger(L, 2);
+    obj->value = val;
+    return 0;
+}
+```
+
+## Optional Argument Functions
+
+These functions provide default values if an argument is missing or nil.
+
+### luaL_optinteger
+
+Returns an integer argument, or a default value if the argument is absent or nil.
+
+```c
+lua_Integer luaL_optinteger(lua_State *L, int arg, lua_Integer def);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The stack index of the argument
+</ParamField>
+
+<ParamField path="def" type="lua_Integer" required>
+  The default value to return if argument is absent or nil
+</ParamField>
+
+<ResponseField name="Returns" type="lua_Integer">
+  The integer at the given index, or the default value if absent/nil.
+</ResponseField>
+
+```c
+static int create_buffer(lua_State *L) {
+    lua_Integer size = luaL_optinteger(L, 1, 1024);  // Default 1024
+    printf("Creating buffer of size %lld\n", (long long)size);
+    return 0;
+}
+```
+
+### luaL_optnumber
+
+Returns a number argument, or a default value if the argument is absent or nil.
+
+```c
+lua_Number luaL_optnumber(lua_State *L, int arg, lua_Number def);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The stack index of the argument
+</ParamField>
+
+<ParamField path="def" type="lua_Number" required>
+  The default value to return if argument is absent or nil
+</ParamField>
+
+<ResponseField name="Returns" type="lua_Number">
+  The number at the given index, or the default value if absent/nil.
+</ResponseField>
+
+```c
+static int calculate_discount(lua_State *L) {
+    lua_Number price = luaL_checknumber(L, 1);
+    lua_Number rate = luaL_optnumber(L, 2, 0.1);  // Default 10% discount
+    lua_Number final_price = price * (1.0 - rate);
+    lua_pushnumber(L, final_price);
+    return 1;
+}
+```
+
+### luaL_optstring / luaL_optlstring
+
+Returns a string argument, or a default value if the argument is absent or nil.
+
+```c
+const char *luaL_optlstring(lua_State *L, int arg, const char *def, size_t *len);
+#define luaL_optstring(L,n,d) (luaL_optlstring(L, (n), (d), NULL))
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The stack index of the argument
+</ParamField>
+
+<ParamField path="def" type="const char *" required>
+  The default value to return if argument is absent or nil
+</ParamField>
+
+<ParamField path="len" type="size_t *">
+  Optional pointer to receive the string length
+</ParamField>
+
+<ResponseField name="Returns" type="const char *">
+  The string at the given index, or the default value if absent/nil.
+</ResponseField>
+
+```c
+static int log_message(lua_State *L) {
+    const char *message = luaL_checkstring(L, 1);
+    const char *level = luaL_optstring(L, 2, "INFO");
+    printf("[%s] %s\n", level, message);
+    return 0;
+}
+```
+
+## Error Handling Functions
+
+### luaL_error
+
+Raises an error with a formatted message.
+
+```c
+int luaL_error(lua_State *L, const char *fmt, ...);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="fmt" type="const char *" required>
+  A printf-style format string
+</ParamField>
+
+<ParamField path="..." type="variadic">
+  Arguments for the format string
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  Never returns normally. Raises a Lua error and performs a long jump.
+</ResponseField>
+
+```c
+static int divide(lua_State *L) {
+    lua_Number a = luaL_checknumber(L, 1);
+    lua_Number b = luaL_checknumber(L, 2);
+    
+    if (b == 0.0) {
+        return luaL_error(L, "division by zero");
+    }
+    
+    lua_pushnumber(L, a / b);
+    return 1;
+}
+```
+
+<Note>
+luaL_error automatically adds location information (file and line number) to the error message using luaL_where.
+</Note>
+
+### luaL_argerror
+
+Raises an error reporting a problem with argument `arg` of the calling function.
+
+```c
+int luaL_argerror(lua_State *L, int arg, const char *extramsg);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The position of the bad argument (1-based)
+</ParamField>
+
+<ParamField path="extramsg" type="const char *" required>
+  A message describing the problem
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  Never returns normally. Raises an error.
+</ResponseField>
+
+```c
+static int set_mode(lua_State *L) {
+    const char *mode = luaL_checkstring(L, 1);
+    
+    if (strcmp(mode, "read") != 0 && strcmp(mode, "write") != 0) {
+        return luaL_argerror(L, 1, "must be 'read' or 'write'");
+    }
+    
+    // Process mode...
+    return 0;
+}
+```
+
+### luaL_typeerror
+
+Raises a type error for argument `arg` of the calling function.
+
+```c
+int luaL_typeerror(lua_State *L, int arg, const char *tname);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="arg" type="int" required>
+  The position of the argument with wrong type
+</ParamField>
+
+<ParamField path="tname" type="const char *" required>
+  The expected type name
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  Never returns normally. Raises an error.
+</ResponseField>
+
+```c
+static int process_data(lua_State *L) {
+    if (lua_type(L, 1) != LUA_TTABLE && lua_type(L, 1) != LUA_TSTRING) {
+        return luaL_typeerror(L, 1, "table or string");
+    }
+    // Process data...
+    return 0;
+}
+```
+
+## Loading and Executing Code
+
+### luaL_loadfile / luaL_loadfilex
+
+Loads a Lua file as a chunk.
+
+```c
+int luaL_loadfilex(lua_State *L, const char *filename, const char *mode);
+#define luaL_loadfile(L,f) luaL_loadfilex(L,f,NULL)
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="filename" type="const char *" required>
+  The path to the file to load (NULL for stdin)
+</ParamField>
+
+<ParamField path="mode" type="const char *">
+  Controls what kind of chunks can be loaded: "b" (binary), "t" (text), "bt" (both). NULL allows both.
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  LUA_OK on success, or an error code (LUA_ERRSYNTAX, LUA_ERRMEM, LUA_ERRFILE).
+</ResponseField>
+
+```c
+int main(void) {
+    lua_State *L = luaL_newstate();
+    luaL_openlibs(L);
+    
+    // Load a file
+    if (luaL_loadfile(L, "script.lua") != LUA_OK) {
+        fprintf(stderr, "Error loading file: %s\n", lua_tostring(L, -1));
+        lua_close(L);
+        return 1;
+    }
+    
+    // Execute the loaded chunk
+    if (lua_pcall(L, 0, LUA_MULTRET, 0) != LUA_OK) {
+        fprintf(stderr, "Error running file: %s\n", lua_tostring(L, -1));
+        lua_close(L);
+        return 1;
+    }
+    
+    lua_close(L);
+    return 0;
+}
+```
+
+### luaL_loadstring
+
+Loads a string as a Lua chunk.
+
+```c
+int luaL_loadstring(lua_State *L, const char *s);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="s" type="const char *" required>
+  The string containing Lua code
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  LUA_OK on success, or an error code.
+</ResponseField>
+
+```c
+static int eval_expression(lua_State *L) {
+    const char *expr = luaL_checkstring(L, 1);
+    
+    // Load the expression as "return <expr>"
+    char buffer[256];
+    snprintf(buffer, sizeof(buffer), "return %s", expr);
+    
+    if (luaL_loadstring(L, buffer) != LUA_OK) {
+        return lua_error(L);  // Propagate the error
+    }
+    
+    // Execute the chunk
+    lua_call(L, 0, 1);
+    return 1;  // Return the result
+}
+```
+
+### luaL_dofile
+
+Loads and executes a file.
+
+```c
+#define luaL_dofile(L, fn) \
+    (luaL_loadfile(L, fn) || lua_pcall(L, 0, LUA_MULTRET, 0))
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="fn" type="const char *" required>
+  The filename to load and execute
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  False (0) if successful, true (non-zero) if there was an error.
+</ResponseField>
+
+```c
+if (luaL_dofile(L, "config.lua") != LUA_OK) {
+    fprintf(stderr, "Error: %s\n", lua_tostring(L, -1));
+    lua_pop(L, 1);
+}
+```
+
+### luaL_dostring
+
+Loads and executes a string.
+
+```c
+#define luaL_dostring(L, s) \
+    (luaL_loadstring(L, s) || lua_pcall(L, 0, LUA_MULTRET, 0))
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="s" type="const char *" required>
+  The string containing Lua code
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  False (0) if successful, true (non-zero) if there was an error.
+</ResponseField>
+
+```c
+if (luaL_dostring(L, "x = 10; y = 20") != LUA_OK) {
+    fprintf(stderr, "Error: %s\n", lua_tostring(L, -1));
+    lua_pop(L, 1);
+}
+```
+
+## Reference System
+
+The reference system allows you to store Lua values in the registry and retrieve them later.
+
+### luaL_ref
+
+Creates and returns a reference for the value at the top of the stack.
+
+```c
+int luaL_ref(lua_State *L, int t);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="t" type="int" required>
+  The index of the table where the reference will be stored (usually LUA_REGISTRYINDEX)
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  A unique reference number, or LUA_REFNIL if the value at the top is nil.
+</ResponseField>
+
+```c
+// Store a Lua function for later callback
+int callback_ref;
+
+static int register_callback(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    callback_ref = luaL_ref(L, LUA_REGISTRYINDEX);  // Pops the function
+    return 0;
+}
+
+static int invoke_callback(lua_State *L) {
+    lua_rawgeti(L, LUA_REGISTRYINDEX, callback_ref);  // Get the function
+    lua_call(L, 0, 0);  // Call it
+    return 0;
+}
+```
+
+### luaL_unref
+
+Releases a reference created by `luaL_ref`.
+
+```c
+void luaL_unref(lua_State *L, int t, int ref);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="t" type="int" required>
+  The index of the table where the reference is stored
+</ParamField>
+
+<ParamField path="ref" type="int" required>
+  The reference number to release
+</ParamField>
+
+```c
+static int unregister_callback(lua_State *L) {
+    luaL_unref(L, LUA_REGISTRYINDEX, callback_ref);
+    callback_ref = LUA_REFNIL;
+    return 0;
+}
+```
+
+## Metatable Functions
+
+### luaL_newmetatable
+
+Creates a new metatable and registers it in the registry.
+
+```c
+int luaL_newmetatable(lua_State *L, const char *tname);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="tname" type="const char *" required>
+  The name for this metatable
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  1 if a new metatable was created, 0 if one with this name already exists.
+</ResponseField>
+
+```c
+typedef struct MyObject {
+    int value;
+} MyObject;
+
+static const luaL_Reg myobject_methods[] = {
+    {"set", myobject_set},
+    {"get", myobject_get},
+    {NULL, NULL}
+};
+
+int luaopen_myobject(lua_State *L) {
+    // Create metatable for MyObject
+    luaL_newmetatable(L, "MyObject");
+    
+    // Set __index to the metatable itself
+    lua_pushvalue(L, -1);
+    lua_setfield(L, -2, "__index");
+    
+    // Register methods
+    luaL_setfuncs(L, myobject_methods, 0);
+    
+    return 1;
+}
+```
+
+### luaL_setmetatable
+
+Sets the metatable of the object at the top of the stack.
+
+```c
+void luaL_setmetatable(lua_State *L, const char *tname);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="tname" type="const char *" required>
+  The name of the metatable (registered with luaL_newmetatable)
+</ParamField>
+
+```c
+static int myobject_new(lua_State *L) {
+    MyObject *obj = (MyObject *)lua_newuserdata(L, sizeof(MyObject));
+    obj->value = 0;
+    
+    luaL_setmetatable(L, "MyObject");  // Set the metatable
+    return 1;
+}
+```
+
+### luaL_getmetatable
+
+Pushes the metatable associated with name `tname` from the registry.
+
+```c
+#define luaL_getmetatable(L,n) (lua_getfield(L, LUA_REGISTRYINDEX, (n)))
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="n" type="const char *" required>
+  The name of the metatable
+</ParamField>
+
+## Other Helper Functions
+
+### luaL_len
+
+Returns the length of the value at the given index as an integer.
+
+```c
+lua_Integer luaL_len(lua_State *L, int idx);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  The stack index of the value
+</ParamField>
+
+<ResponseField name="Returns" type="lua_Integer">
+  The length of the object. Raises an error if the result is not an integer.
+</ResponseField>
+
+```c
+static int process_array(lua_State *L) {
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_Integer len = luaL_len(L, 1);
+    printf("Array has %lld elements\n", (long long)len);
+    return 0;
+}
+```
+
+### luaL_tolstring
+
+Converts any Lua value at the given index to a C string.
+
+```c
+const char *luaL_tolstring(lua_State *L, int idx, size_t *len);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  The stack index of the value
+</ParamField>
+
+<ParamField path="len" type="size_t *">
+  Optional pointer to receive the string length
+</ParamField>
+
+<ResponseField name="Returns" type="const char *">
+  A string representation of the value. Pushes the string onto the stack.
+</ResponseField>
+
+```c
+static int debug_value(lua_State *L) {
+    luaL_checkany(L, 1);
+    const char *str = luaL_tolstring(L, 1, NULL);
+    printf("Value: %s\n", str);
+    lua_pop(L, 1);  // Pop the string
+    return 0;
+}
+```
+
+<Note>
+luaL_tolstring pushes the result onto the stack. Don't forget to pop it when done.
+</Note>
+
+### luaL_callmeta
+
+Calls a metamethod.
+
+```c
+int luaL_callmeta(lua_State *L, int obj, const char *e);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="obj" type="int" required>
+  The stack index of the object
+</ParamField>
+
+<ParamField path="e" type="const char *" required>
+  The name of the metamethod (e.g., "__tostring", "__len")
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  1 if the metamethod was found and called, 0 otherwise.
+</ResponseField>
+
+```c
+static int safe_tostring(lua_State *L) {
+    if (!luaL_callmeta(L, 1, "__tostring")) {
+        // No __tostring metamethod, use default
+        luaL_tolstring(L, 1, NULL);
+    }
+    return 1;
+}
+```
+
+### luaL_getsubtable
+
+Ensures that a table has a subtable at the given field.
+
+```c
+int luaL_getsubtable(lua_State *L, int idx, const char *fname);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state
+</ParamField>
+
+<ParamField path="idx" type="int" required>
+  The stack index of the parent table
+</ParamField>
+
+<ParamField path="fname" type="const char *" required>
+  The field name for the subtable
+</ParamField>
+
+<ResponseField name="Returns" type="int">
+  1 if the subtable already existed, 0 if it was created.
+</ResponseField>
+
+```c
+// Ensure registry.LOADED exists
+luaL_getsubtable(L, LUA_REGISTRYINDEX, "_LOADED");
+// Now registry.LOADED is on top of the stack
+```
+
+### luaL_traceback
+
+Creates and pushes a traceback of the stack.
+
+```c
+void luaL_traceback(lua_State *L, lua_State *L1, const char *msg, int level);
+```
+
+<ParamField path="L" type="lua_State *" required>
+  The Lua state where the traceback will be pushed
+</ParamField>
+
+<ParamField path="L1" type="lua_State *" required>
+  The Lua state to create the traceback from
+</ParamField>
+
+<ParamField path="msg" type="const char *">
+  An optional message to prepend to the traceback
+</ParamField>
+
+<ParamField path="level" type="int" required>
+  The stack level to start the traceback from
+</ParamField>
+
+```c
+static int message_handler(lua_State *L) {
+    const char *msg = lua_tostring(L, 1);
+    if (msg == NULL) {  // Not a string?
+        if (luaL_callmeta(L, 1, "__tostring") &&
+            lua_type(L, -1) == LUA_TSTRING)
+            return 1;  // Use metamethod result
+        else
+            msg = lua_pushfstring(L, "(error object is a %s value)",
+                                 luaL_typename(L, 1));
+    }
+    luaL_traceback(L, L, msg, 1);
+    return 1;
+}
+```

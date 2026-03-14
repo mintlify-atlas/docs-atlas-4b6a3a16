@@ -1,0 +1,496 @@
+---
+title: Function Calls
+description: Functions for calling Lua functions and loading code
+---
+
+The Lua C API provides functions to call Lua functions from C, load Lua code, and handle errors through protected calls.
+
+## Calling Functions
+
+### lua_call
+
+Calls a function in unprotected mode.
+
+```c
+void lua_call(lua_State *L, int nargs, int nresults);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="nargs" type="int" required>
+  Number of arguments pushed onto the stack.
+</ParamField>
+
+<ParamField path="nresults" type="int" required>
+  Number of results to return, or `LUA_MULTRET` for all results.
+</ParamField>
+
+<Warning>
+If an error occurs during the call, `lua_call` performs a long jump, never returning. Use `lua_pcall` for protected calls.
+</Warning>
+
+<Note>
+The function and its arguments are popped from the stack, and results are pushed. The stack layout before calling:
+```
+... func arg1 arg2 ... argN
+```
+After calling:
+```
+... result1 result2 ... resultN
+```
+</Note>
+
+### Example
+
+```c
+// Call print("Hello", "World")
+lua_getglobal(L, "print");      // Push function
+lua_pushstring(L, "Hello");     // Push arg 1
+lua_pushstring(L, "World");     // Push arg 2
+lua_call(L, 2, 0);              // Call with 2 args, 0 results
+
+// Call math.max(10, 20)
+lua_getglobal(L, "math");
+lua_getfield(L, -1, "max");
+lua_pushnumber(L, 10);
+lua_pushnumber(L, 20);
+lua_call(L, 2, 1);              // Call with 2 args, 1 result
+double max = lua_tonumber(L, -1);
+printf("Max: %.0f\n", max);     // 20
+```
+
+---
+
+### lua_pcall
+
+Calls a function in protected mode.
+
+```c
+int lua_pcall(lua_State *L, int nargs, int nresults, int msgh);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="nargs" type="int" required>
+  Number of arguments pushed onto the stack.
+</ParamField>
+
+<ParamField path="nresults" type="int" required>
+  Number of results to return, or `LUA_MULTRET` for all results.
+</ParamField>
+
+<ParamField path="msgh" type="int" required>
+  Stack index of an error handler function, or 0 for no error handler.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  Status code:
+  - `LUA_OK` (0): success
+  - `LUA_ERRRUN`: runtime error
+  - `LUA_ERRMEM`: memory allocation error
+  - `LUA_ERRERR`: error while running the error handler
+</ResponseField>
+
+### Example
+
+```c
+// Protected call to potentially failing function
+lua_getglobal(L, "tonumber");
+lua_pushstring(L, "not a number");
+
+if (lua_pcall(L, 1, 1, 0) != LUA_OK) {
+    const char *err = lua_tostring(L, -1);
+    fprintf(stderr, "Error: %s\n", err);
+    lua_pop(L, 1);  // Pop error message
+} else {
+    // Success, result is on stack
+    if (lua_isnil(L, -1)) {
+        printf("Conversion failed (returned nil)\n");
+    }
+}
+
+// With error handler
+static int error_handler(lua_State *L) {
+    const char *msg = lua_tostring(L, -1);
+    luaL_traceback(L, L, msg, 1);
+    return 1;  // Return traceback
+}
+
+lua_pushcfunction(L, error_handler);
+int eh_idx = lua_gettop(L);
+
+lua_getglobal(L, "some_function");
+lua_pushstring(L, "arg");
+
+if (lua_pcall(L, 1, 1, eh_idx) != LUA_OK) {
+    fprintf(stderr, "Error with traceback:\n%s\n", lua_tostring(L, -1));
+    lua_pop(L, 1);
+}
+
+lua_remove(L, eh_idx);  // Remove error handler
+```
+
+---
+
+### lua_callk
+
+Calls a function with support for continuations (for yielding C functions).
+
+```c
+void lua_callk(lua_State *L, int nargs, int nresults, 
+               lua_KContext ctx, lua_KFunction k);
+```
+
+<ParamField path="ctx" type="lua_KContext" required>
+  Context value passed to the continuation function.
+</ParamField>
+
+<ParamField path="k" type="lua_KFunction" required>
+  Continuation function, or NULL. If non-NULL and the called function yields, `k` is called when the coroutine resumes.
+</ParamField>
+
+<Note>
+The macro `lua_call(L, n, r)` is defined as `lua_callk(L, n, r, 0, NULL)`.
+</Note>
+
+### lua_pcallk
+
+Protected call with continuation support.
+
+```c
+int lua_pcallk(lua_State *L, int nargs, int nresults, int msgh,
+               lua_KContext ctx, lua_KFunction k);
+```
+
+<Note>
+The macro `lua_pcall(L, n, r, f)` is defined as `lua_pcallk(L, n, r, f, 0, NULL)`.
+</Note>
+
+---
+
+## Loading Code
+
+### lua_load
+
+Loads a Lua chunk from a reader function.
+
+```c
+int lua_load(lua_State *L, lua_Reader reader, void *data,
+             const char *chunkname, const char *mode);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="reader" type="lua_Reader" required>
+  Function that provides chunks of the code to load:
+  ```c
+  typedef const char *(*lua_Reader)(lua_State *L, void *data, size_t *size);
+  ```
+  Returns a pointer to a block of code and sets `size`. Returns NULL when done.
+</ParamField>
+
+<ParamField path="data" type="void*" required>
+  Opaque pointer passed to the reader function.
+</ParamField>
+
+<ParamField path="chunkname" type="const char*" required>
+  Name for the chunk (used in error messages). Convention: prefix with `@` for filenames, `=` for other descriptions.
+</ParamField>
+
+<ParamField path="mode" type="const char*" required>
+  Controls what kind of chunks can be loaded:
+  - `"b"`: only binary chunks
+  - `"t"`: only text chunks  
+  - `"bt"`: both (default)
+  - NULL: default ("bt")
+</ParamField>
+
+<ResponseField name="return" type="int">
+  Status code:
+  - `LUA_OK`: success (compiled function pushed on stack)
+  - `LUA_ERRSYNTAX`: syntax error
+  - `LUA_ERRMEM`: memory allocation error
+</ResponseField>
+
+### Example
+
+```c
+// Reader for string data
+typedef struct {
+    const char *str;
+    size_t size;
+} StringReader;
+
+static const char *string_reader(lua_State *L, void *data, size_t *size) {
+    StringReader *sr = (StringReader *)data;
+    if (sr->size == 0) {
+        return NULL;  // Done
+    }
+    *size = sr->size;
+    sr->size = 0;  // Only read once
+    return sr->str;
+}
+
+void load_string_example(lua_State *L) {
+    const char *code = "return 2 + 2";
+    StringReader sr = {code, strlen(code)};
+    
+    if (lua_load(L, string_reader, &sr, "@mycode", "t") != LUA_OK) {
+        fprintf(stderr, "Load error: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return;
+    }
+    
+    // Function is on stack, call it
+    if (lua_pcall(L, 0, 1, 0) == LUA_OK) {
+        printf("Result: %.0f\n", lua_tonumber(L, -1));
+        lua_pop(L, 1);
+    }
+}
+
+// File reader
+static const char *file_reader(lua_State *L, void *data, size_t *size) {
+    FILE *f = (FILE *)data;
+    static char buffer[BUFSIZ];
+    
+    *size = fread(buffer, 1, sizeof(buffer), f);
+    return (*size > 0) ? buffer : NULL;
+}
+
+int load_file(lua_State *L, const char *filename) {
+    FILE *f = fopen(filename, "r");
+    if (!f) {
+        lua_pushfstring(L, "cannot open file '%s'", filename);
+        return LUA_ERRFILE;
+    }
+    
+    char chunkname[256];
+    snprintf(chunkname, sizeof(chunkname), "@%s", filename);
+    
+    int status = lua_load(L, file_reader, f, chunkname, "t");
+    fclose(f);
+    
+    return status;
+}
+```
+
+---
+
+### lua_dump
+
+Dumps a function as a binary chunk.
+
+```c
+int lua_dump(lua_State *L, lua_Writer writer, void *data, int strip);
+```
+
+<ParamField path="L" type="lua_State*" required>
+  The Lua state.
+</ParamField>
+
+<ParamField path="writer" type="lua_Writer" required>
+  Function that receives the binary chunks:
+  ```c
+  typedef int (*lua_Writer)(lua_State *L, const void *p, size_t sz, void *ud);
+  ```
+  Returns 0 on success, non-zero on error.
+</ParamField>
+
+<ParamField path="data" type="void*" required>
+  Opaque pointer passed to the writer function.
+</ParamField>
+
+<ParamField path="strip" type="int" required>
+  If non-zero, strips debug information from the binary chunk.
+</ParamField>
+
+<ResponseField name="return" type="int">
+  0 on success, non-zero if the writer returned an error.
+</ResponseField>
+
+### Example
+
+```c
+// Writer for file output
+static int file_writer(lua_State *L, const void *p, size_t sz, void *ud) {
+    FILE *f = (FILE *)ud;
+    return (fwrite(p, 1, sz, f) != sz);
+}
+
+int dump_function(lua_State *L, const char *filename, int strip) {
+    // Function must be on top of stack
+    if (!lua_isfunction(L, -1)) {
+        return luaL_error(L, "expected function on stack");
+    }
+    
+    FILE *f = fopen(filename, "wb");
+    if (!f) {
+        return luaL_error(L, "cannot create file '%s'", filename);
+    }
+    
+    int result = lua_dump(L, file_writer, f, strip);
+    fclose(f);
+    
+    return result;
+}
+
+// Example usage
+void save_compiled_function(lua_State *L) {
+    // Load and compile Lua code
+    if (luaL_loadstring(L, "return function(x) return x*2 end") == LUA_OK) {
+        lua_call(L, 0, 1);  // Execute to get the function
+        
+        // Dump to file
+        if (dump_function(L, "compiled.luac", 1) == 0) {
+            printf("Function saved successfully\n");
+        }
+        
+        lua_pop(L, 1);
+    }
+}
+
+// Writer for memory buffer
+typedef struct {
+    char *buffer;
+    size_t size;
+    size_t capacity;
+} BufferWriter;
+
+static int buffer_writer(lua_State *L, const void *p, size_t sz, void *ud) {
+    BufferWriter *bw = (BufferWriter *)ud;
+    
+    if (bw->size + sz > bw->capacity) {
+        size_t new_cap = (bw->capacity == 0) ? 1024 : bw->capacity * 2;
+        while (new_cap < bw->size + sz) new_cap *= 2;
+        
+        char *new_buf = realloc(bw->buffer, new_cap);
+        if (!new_buf) return 1;  // Error
+        
+        bw->buffer = new_buf;
+        bw->capacity = new_cap;
+    }
+    
+    memcpy(bw->buffer + bw->size, p, sz);
+    bw->size += sz;
+    return 0;
+}
+
+void dump_to_memory(lua_State *L) {
+    BufferWriter bw = {NULL, 0, 0};
+    
+    // Function on stack
+    luaL_loadstring(L, "return 42");
+    
+    if (lua_dump(L, buffer_writer, &bw, 0) == 0) {
+        printf("Dumped %zu bytes\n", bw.size);
+        
+        // Can now load it back
+        StringReader sr = {bw.buffer, bw.size};
+        if (lua_load(L, string_reader, &sr, "@compiled", "b") == LUA_OK) {
+            lua_call(L, 0, 1);
+            printf("Result: %.0f\n", lua_tonumber(L, -1));
+        }
+    }
+    
+    free(bw.buffer);
+}
+```
+
+---
+
+## Practical Patterns
+
+### Safe Function Call Wrapper
+
+```c
+int safe_call_function(lua_State *L, const char *func_name, 
+                       int nargs, int nresults) {
+    int base = lua_gettop(L) - nargs;  // Function index
+    
+    // Push error handler
+    lua_pushcfunction(L, error_handler);
+    lua_insert(L, base);  // Put below function and args
+    
+    int status = lua_pcall(L, nargs, nresults, base);
+    lua_remove(L, base);  // Remove error handler
+    
+    return status;
+}
+```
+
+### Loading and Executing a File
+
+```c
+int dofile(lua_State *L, const char *filename) {
+    int status = load_file(L, filename);
+    if (status != LUA_OK) {
+        fprintf(stderr, "Load error: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return status;
+    }
+    
+    status = lua_pcall(L, 0, LUA_MULTRET, 0);
+    if (status != LUA_OK) {
+        fprintf(stderr, "Execution error: %s\n", lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+    
+    return status;
+}
+```
+
+### Calling Lua Function with Variable Arguments
+
+```c
+void call_lua_function_varargs(lua_State *L, const char *func, 
+                                const char *sig, ...) {
+    va_list vl;
+    int nargs = 0;
+    
+    lua_getglobal(L, func);
+    if (!lua_isfunction(L, -1)) {
+        lua_pop(L, 1);
+        fprintf(stderr, "'%s' is not a function\n", func);
+        return;
+    }
+    
+    va_start(vl, sig);
+    
+    // Push arguments based on signature
+    for (; *sig; sig++) {
+        switch (*sig) {
+            case 'd':  // double
+                lua_pushnumber(L, va_arg(vl, double));
+                break;
+            case 'i':  // int
+                lua_pushinteger(L, va_arg(vl, int));
+                break;
+            case 's':  // string
+                lua_pushstring(L, va_arg(vl, char *));
+                break;
+            case 'b':  // boolean
+                lua_pushboolean(L, va_arg(vl, int));
+                break;
+            default:
+                luaL_error(L, "invalid option (%c)", *sig);
+        }
+        nargs++;
+    }
+    va_end(vl);
+    
+    if (lua_pcall(L, nargs, 0, 0) != LUA_OK) {
+        fprintf(stderr, "Error calling '%s': %s\n", 
+                func, lua_tostring(L, -1));
+        lua_pop(L, 1);
+    }
+}
+
+// Usage:
+// call_lua_function_varargs(L, "print", "sis", "Count:", 42, "items");
+```
