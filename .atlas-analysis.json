@@ -1,0 +1,122 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "Lua",
+  "projectDescription": "A powerful, efficient, lightweight, embeddable scripting language",
+  "theme": "palm",
+  "primaryColor": "#07077c",
+  "lightColor": "#7c7cbc",
+  "darkColor": "#cccce4",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "installation",
+              "quickstart"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/language-basics",
+              "concepts/data-types",
+              "concepts/tables",
+              "concepts/metatables",
+              "concepts/coroutines",
+              "concepts/garbage-collection"
+            ]
+          },
+          {
+            "group": "Embedding Guide",
+            "pages": [
+              "embedding/overview",
+              "embedding/c-api-basics",
+              "embedding/stack-manipulation",
+              "embedding/calling-lua",
+              "embedding/error-handling"
+            ]
+          },
+          {
+            "group": "Standard Libraries",
+            "pages": [
+              "libraries/overview",
+              "libraries/base",
+              "libraries/string",
+              "libraries/table",
+              "libraries/math",
+              "libraries/io",
+              "libraries/os",
+              "libraries/coroutine",
+              "libraries/debug",
+              "libraries/utf8",
+              "libraries/package"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "C API",
+            "pages": [
+              "api/state-management",
+              "api/stack-operations",
+              "api/type-operations",
+              "api/table-operations",
+              "api/function-calls",
+              "api/coroutine-api",
+              "api/garbage-collector",
+              "api/userdata-upvalues"
+            ]
+          },
+          {
+            "group": "Auxiliary Library",
+            "pages": [
+              "api/auxiliary-overview",
+              "api/auxiliary-functions",
+              "api/auxiliary-buffers",
+              "api/auxiliary-modules"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Lightweight and embeddable scripting engine",
+    "Simple procedural syntax with powerful data description constructs",
+    "Automatic memory management with incremental garbage collection",
+    "First-class functions and proper tail calls",
+    "Powerful data structures with associative arrays (tables)",
+    "Coroutines for cooperative multithreading",
+    "Dynamic typing with eight basic types",
+    "Extensible through metatables and metamethods",
+    "Simple C API for embedding and extending",
+    "Portable across all platforms with ANSI C compiler"
+  ],
+  "publicApiSurface": [
+    "lua_State (main execution context)",
+    "lua_newstate / lua_close (state lifecycle)",
+    "lua_pushstring / lua_pushnumber / lua_pushboolean (stack push operations)",
+    "lua_tostring / lua_tonumber / lua_toboolean (stack type conversions)",
+    "lua_gettable / lua_settable (table operations)",
+    "lua_pcall / lua_call (function execution)",
+    "lua_getglobal / lua_setglobal (global variable access)",
+    "luaL_newstate (auxiliary state creation)",
+    "luaL_loadfile / luaL_loadstring (code loading)",
+    "luaL_dofile / luaL_dostring (code execution helpers)",
+    "luaL_openlibs (open standard libraries)",
+    "luaopen_base / luaopen_string / luaopen_table / luaopen_math (individual library loaders)",
+    "luaopen_io / luaopen_os / luaopen_coroutine / luaopen_debug (more library loaders)",
+    "luaopen_utf8 / luaopen_package (additional library loaders)",
+    "lua_gc (garbage collector control)",
+    "lua_newthread (coroutine creation)",
+    "lua_newuserdata (custom data types)",
+    "lua_newmetatable / lua_setmetatable (metatable operations)"
+  ]
+}
